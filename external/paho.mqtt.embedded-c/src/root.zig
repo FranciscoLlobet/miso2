@@ -152,7 +152,14 @@ const deserialize = struct {
 
         const retQos = try QoS.fromInt(qos);
 
-        return publish_response{ .packetId = packetId, .qos = retQos, .dup = (if (dup == 0) false else true), .retained = (if (retained == 0) false else true), .topic = getMQTTString(topicName), .payload = payload[0..@intCast(payloadLen)] };
+        return publish_response{
+            .packetId = packetId,
+            .qos = retQos,
+            .dup = (if (dup == 0) false else true),
+            .retained = (if (retained == 0) false else true),
+            .topic = getMQTTString(topicName),
+            .payload = payload[0..@intCast(payloadLen)],
+        };
     }
 
     fn puback(buffer: []const u8) mqtt_error!struct { packetId: u16, dup: bool } {
@@ -166,7 +173,10 @@ const deserialize = struct {
         if (packetType != c.PUBACK) {
             return mqtt_error.parse_failed; // Not actually a puback when expected
         }
-        return .{ .packetId = packetId, .dup = (if (dup == 0) false else true) };
+        return .{
+            .packetId = packetId,
+            .dup = (if (dup == 0) false else true),
+        };
     }
 
     /// Deserialize a pubrel packet from buffer
@@ -181,7 +191,10 @@ const deserialize = struct {
         if (packetType != c.PUBREL) {
             return mqtt_error.parse_failed; // Not actually a pubrel when expected
         }
-        return .{ .packetId = packetId, .dup = (if (dup == 0) false else true) };
+        return .{
+            .packetId = packetId,
+            .dup = (if (dup == 0) false else true),
+        };
     }
 
     /// Deserialize a pubrec packet from buffer
