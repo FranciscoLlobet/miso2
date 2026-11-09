@@ -2,18 +2,31 @@
 const std = @import("std");
 const rtx = @import("cmsis_rtx");
 
-const c = @import("c.zig").c;
+pub const c = @import("c.zig").c;
 
-const MQTTTransport = c.MQTTTransport;
-const MQTTString = c.MQTTString;
-const MQTTLenString = c.MQTTLenString;
+pub const MQTTTransport = c.MQTTTransport;
+pub const MQTTString = c.MQTTString;
+pub const MQTTLenString = c.MQTTLenString;
+
+pub const keepAliveInterval_s: u16 = 60;
+pub const keepAliveInterval_ms: u32 = 1000 * @as(u32, keepAliveInterval_s);
+pub const default_qos_retry_ms: u32 = 2000;
 
 /// MQTT OK return code
 /// Used internally to check the return code of the MQTTPacket functions
 const mqtt_ok: c_int = 1;
 
+/// Connection state of the MQTT client
+pub const state = enum(i32) {
+    err = -1,
+    not_connected = 0,
+    connecting,
+    connected,
+    disconnecting,
+};
+
 /// Message types from MQTTPacket
-const msgTypes = enum(c_int) {
+pub const msgTypes = enum(c_int) {
     err_msg = -1,
     try_again = 0,
     connect = c.CONNECT,
@@ -75,7 +88,7 @@ const MQTTPacket_connectData_initializer = c.MQTTPacket_connectData{
     .struct_version = 0,
     .MQTTVersion = 4,
     .clientID = MQTTString_initializer,
-    .keepAliveInterval = 0,
+    .keepAliveInterval = keepAliveInterval_s,
     .cleansession = 1,
     .willFlag = 0,
     .will = MQTTPacket_willOptions_initializer,
@@ -85,7 +98,7 @@ const MQTTPacket_connectData_initializer = c.MQTTPacket_connectData{
 
 /// Init a MQTT String using slice.
 /// Has been tested in comptime
-inline fn initMQTTString(data: ?[]const u8) MQTTString {
+pub inline fn initMQTTString(data: ?[]const u8) MQTTString {
     if (data) |val| {
         return MQTTString{
             .cstring = null,
@@ -100,7 +113,7 @@ inline fn initMQTTString(data: ?[]const u8) MQTTString {
 }
 
 /// Get MQTT String as slice
-inline fn getMQTTString(data: MQTTString) []u8 {
+pub inline fn getMQTTString(data: MQTTString) []u8 {
     if (data.cstring) |cstring| {
         return std.mem.span(@as([*:0]u8, @ptrCast(cstring)));
     } else if ((data.lenstring.data != null) and (data.lenstring.len > 0)) {
@@ -136,9 +149,9 @@ pub const publish_response = struct {
 };
 
 /// Deserialization methods
-const deserialize = struct {
+pub const deserialize = struct {
     /// Deserialize a publish packet from buffer and converts it into a `publish_response`
-    fn publish(buffer: []const u8) mqtt_error!publish_response {
+    pub fn publish(buffer: []const u8) mqtt_error!publish_response {
         var topicName = MQTTString_initializer;
         var payload: [*c]u8 = undefined;
         var payloadLen: isize = undefined;
@@ -163,7 +176,7 @@ const deserialize = struct {
         };
     }
 
-    fn puback(buffer: []const u8) mqtt_error!struct { packetId: u16, dup: bool } {
+    pub fn puback(buffer: []const u8) mqtt_error!struct { packetId: u16, dup: bool } {
         var packetId: u16 = undefined;
         var dup: u8 = undefined;
         var packetType: u8 = undefined;
@@ -181,7 +194,7 @@ const deserialize = struct {
     }
 
     /// Deserialize a pubrel packet from buffer
-    fn pubrel(buffer: []const u8) mqtt_error!struct { packetId: u16, dup: bool } {
+    pub fn pubrel(buffer: []const u8) mqtt_error!struct { packetId: u16, dup: bool } {
         var packetId: u16 = undefined;
         var dup: u8 = undefined;
         var packetType: u8 = undefined;
@@ -199,7 +212,7 @@ const deserialize = struct {
     }
 
     /// Deserialize a pubrec packet from buffer
-    fn pubrec(buffer: []const u8) mqtt_error!u16 {
+    pub fn pubrec(buffer: []const u8) mqtt_error!u16 {
         var packetId: u16 = undefined;
         var dup: u8 = undefined;
         var packetType: u8 = undefined;
@@ -221,7 +234,7 @@ const deserialize = struct {
     }
 
     /// Deserialize a pubcomp packet from buffer
-    fn pubcomp(buffer: []const u8) mqtt_error!u16 {
+    pub fn pubcomp(buffer: []const u8) mqtt_error!u16 {
         var packetId: u16 = undefined;
         var dup: u8 = undefined;
         var packetType: u8 = undefined;
@@ -243,7 +256,7 @@ const deserialize = struct {
     }
 
     /// Deserialize a suback packet from buffer
-    fn suback(buffer: []const u8, qos: []QoS) mqtt_error!struct {
+    pub fn suback(buffer: []const u8, qos: []QoS) mqtt_error!struct {
         packetId: u16,
         qos: []QoS,
     } {
@@ -267,14 +280,14 @@ const deserialize = struct {
     }
 
     /// Process the connack packet
-    fn connack(buffer: []u8) mqtt_error!void {
+    pub fn connack(buffer: []const u8) mqtt_error!void {
         var sessionPresent: u8 = undefined;
         var connack_rc: u8 = undefined;
 
         if (mqtt_ok == c.MQTTDeserialize_connack(
             &sessionPresent,
             &connack_rc,
-            @ptrCast(&buffer[0]),
+            @constCast(@ptrCast(&buffer[0])),
             @intCast(buffer.len),
         )) {
             if (connack_rc != c.MQTT_CONNECTION_ACCEPTED) {
@@ -498,13 +511,14 @@ pub const ControlPacket = struct {
 };
 
 /// Large outbound packet block (`CONNECT`, `SUBSCRIBE`, `UNSUBSCRIBE`, `PUBLISH`).
-/// Retained in flight when `qos != .qos0` until `PUBACK` or `PUBREC` is received.
+/// Retained in flight when `in_flight == true` until `PUBACK` or `PUBREC` is received.
 pub fn TxPacket(comptime max_tx_size: usize) type {
     return struct {
         buf: [max_tx_size]u8 = undefined,
         len: usize = 0,
         packetId: ?u16 = null,
         qos: QoS = .qos0,
+        in_flight: bool = false,
 
         pub inline fn slice(self: *@This()) []u8 {
             return self.buf[0..self.len];
@@ -729,6 +743,7 @@ pub fn MqttPools(comptime name: []const u8, comptime config: MqttPoolConfig) typ
             pkt.len = res.packetBuffer.len;
             pkt.packetId = res.packetId;
             pkt.qos = .qos0;
+            pkt.in_flight = false;
             return pkt;
         }
 
@@ -746,6 +761,7 @@ pub fn MqttPools(comptime name: []const u8, comptime config: MqttPoolConfig) typ
             pkt.len = used.len;
             pkt.packetId = packetId;
             pkt.qos = .qos1;
+            pkt.in_flight = false;
             return pkt;
         }
 
@@ -765,6 +781,7 @@ pub fn MqttPools(comptime name: []const u8, comptime config: MqttPoolConfig) typ
             pkt.len = used.len;
             pkt.packetId = if (qos == .qos0) null else packetId;
             pkt.qos = qos;
+            pkt.in_flight = false;
             return pkt;
         }
 
@@ -776,7 +793,7 @@ pub fn MqttPools(comptime name: []const u8, comptime config: MqttPoolConfig) typ
             self: *const @This(),
             packetId: u16,
             timestamp_ms: u32,
-            state: QosSlotState,
+            slot_state: QosSlotState,
             tx_packet: ?*TxPacketType,
             timeout: ?u32,
         ) (rtx.osError || mqtt_error)!*QosSlotType {
@@ -785,7 +802,7 @@ pub fn MqttPools(comptime name: []const u8, comptime config: MqttPoolConfig) typ
                 .packetId = packetId,
                 .timestamp_ms = timestamp_ms,
                 .retries = 0,
-                .state = state,
+                .state = slot_state,
                 .tx_packet = tx_packet,
             };
             return slot;
@@ -829,38 +846,513 @@ pub fn MqttPools(comptime name: []const u8, comptime config: MqttPoolConfig) typ
     };
 }
 
-/// MQTT Client integrating connection transport and static memory pools.
+/// Subscribe callback signature invoked when an inbound `PUBLISH` packet is received.
+pub const SubscribeCallbackFn = *const fn (ctx: ?*anyopaque, response: publish_response) void;
+
+/// MQTT Client application integrating connection transport, static memory pools,
+/// QoS 1 retransmission, CMSIS-RTX thread & keep-alive ping timer.
 pub fn MqttClient(
     comptime connectionType: type,
     comptime name: []const u8,
     comptime pool_config: MqttPoolConfig,
 ) type {
     return struct {
+        const Self = @This();
+
         pub const PoolsType = MqttPools(name, pool_config);
         pub const ControlPacketType = PoolsType.ControlPacketType;
         pub const TxPacketType = PoolsType.TxPacketType;
         pub const QosSlotType = PoolsType.QosSlotType;
         pub const RxPublishType = PoolsType.RxPublishType;
 
+        /// Pointer-sized descriptor sent through the TX StaticMessageQueue.
+        pub const TxQueueItem = union(enum) {
+            control: *ControlPacketType,
+            tx: *TxPacketType,
+        };
+
+        pub const tx_queue_depth: usize = pool_config.control_pool_count + pool_config.tx_pool_count;
+        pub const default_stack_size: usize = 4096;
+
+        pub const TxQueueType = rtx.StaticMessageQueue(TxQueueItem, tx_queue_depth, name ++ "_txq");
+        pub const PingQueueType = rtx.StaticMessageQueue(u32, 1, name ++ "_pingq");
+        pub const QosMutexType = rtx.StaticMutex(name ++ "_qosmtx");
+        pub const PingTimerType = rtx.StaticTimer(Self, name ++ "_ping_tmr", onPingTimer);
+        pub const ThreadType = rtx.StaticThread(Self, default_stack_size, name ++ "_task", taskRunner);
+
         conn: connectionType = undefined,
         pools: PoolsType = PoolsType.default(),
 
-        pub fn default() @This() {
+        txQueue: TxQueueType = TxQueueType.default(),
+        pingQueue: PingQueueType = PingQueueType.default(),
+        qosMutex: QosMutexType = undefined,
+        qosSlots: [pool_config.qos_pool_count]?*QosSlotType = .{null} ** pool_config.qos_pool_count,
+
+        pingTimer: PingTimerType = undefined,
+        thread: ThreadType = ThreadType.default(),
+
+        transport: MQTTTransport = undefined,
+        packetIdState: u16 = 1,
+        state: state = .not_connected,
+
+        connectionCounter: usize = 0,
+        disconnectionCounter: usize = 0,
+        pingCounter: usize = 0,
+
+        uri: std.Uri = undefined,
+        client_id: []const u8 = "miso2",
+        username: ?[]const u8 = null,
+        password: ?[]const u8 = null,
+        sub_topics: []MQTTString = &.{},
+        sub_qos: []QoS = &.{},
+
+        /// Optional user callback invoked by `process_subscribe`.
+        on_subscribe: ?SubscribeCallbackFn = null,
+        on_subscribe_ctx: ?*anyopaque = null,
+
+        pub fn default() Self {
             return .{
                 .conn = undefined,
                 .pools = PoolsType.default(),
+                .txQueue = TxQueueType.default(),
+                .pingQueue = PingQueueType.default(),
+                .qosMutex = undefined,
+                .qosSlots = .{null} ** pool_config.qos_pool_count,
+                .pingTimer = undefined,
+                .thread = ThreadType.default(),
+                .transport = .{
+                    .getfn = getFn,
+                    .sck = null,
+                    .multiplier = 0,
+                    .rem_len = 0,
+                    .len = 0,
+                    .state = 0,
+                },
+                .packetIdState = 1,
+                .state = .not_connected,
+                .connectionCounter = 0,
+                .disconnectionCounter = 0,
+                .pingCounter = 0,
+                .uri = undefined,
+                .client_id = "miso2",
+                .username = null,
+                .password = null,
+                .sub_topics = &.{},
+                .sub_qos = &.{},
+                .on_subscribe = null,
+                .on_subscribe_ctx = null,
             };
         }
 
-        pub fn init(self: *@This(), pool_attr_bits: u32) !void {
+        /// Initialize pools, queues, mutex, timer, and connection (does not start the thread yet).
+        pub fn init(self: *Self, pool_attr_bits: u32) !void {
+            self.qosSlots = .{null} ** pool_config.qos_pool_count;
+            self.connectionCounter = 0;
+            self.disconnectionCounter = 0;
+            self.pingCounter = 0;
+            self.state = .not_connected;
+            self.packetIdState = 1;
+
             try self.pools.init(pool_attr_bits);
             errdefer self.pools.deinit() catch {};
 
+            try self.txQueue.new(0);
+            errdefer self.txQueue.delete() catch {};
+
+            try self.pingQueue.new(0);
+            errdefer self.pingQueue.delete() catch {};
+
+            try self.qosMutex.new(rtx.mutex.osMutexPrioInherit);
+            errdefer self.qosMutex.delete() catch {};
+
+            try self.pingTimer.new(.osTimerPeriodic, self, 0);
+            errdefer self.pingTimer.delete() catch {};
+
             try self.conn.init();
+            self.transport = .{
+                .getfn = getFn,
+                .sck = @ptrCast(&self.conn),
+                .multiplier = 0,
+                .rem_len = 0,
+                .len = 0,
+                .state = 0,
+            };
         }
 
-        pub fn deinit(self: *@This()) !void {
+        /// Start the MQTT client RTOS thread.
+        pub fn start(
+            self: *Self,
+            uri: std.Uri,
+            client_id: []const u8,
+            priority: rtx.thread.osThreadPriority,
+        ) !void {
+            self.uri = uri;
+            self.client_id = client_id;
+            try self.thread.new(self, 0, priority);
+        }
+
+        pub fn deinit(self: *Self) !void {
+            self.cleanupInFlight();
+            try self.pingTimer.delete();
+            try self.qosMutex.delete();
+            try self.pingQueue.delete();
+            try self.txQueue.delete();
             try self.pools.deinit();
+        }
+
+        /// XorShift 16-bit non-zero Packet ID generator.
+        fn generatePacketId(self: *Self) u16 {
+            if (self.packetIdState != 0) {
+                self.packetIdState ^= self.packetIdState << 7;
+                self.packetIdState ^= self.packetIdState >> 9;
+                self.packetIdState ^= self.packetIdState << 8;
+            } else {
+                self.packetIdState = 1;
+            }
+            return self.packetIdState;
+        }
+
+        /// Transport callback used by `MQTTPacket_readnb`.
+        fn getFn(ptr: ?*anyopaque, buf: [*c]u8, buf_len: c_int) callconv(.c) c_int {
+            const conn: *connectionType = @ptrCast(@alignCast(ptr));
+            const ret = conn.recieve(buf[0..@intCast(buf_len)]) catch {
+                return @intFromEnum(msgTypes.err_msg);
+            };
+            return @intCast(ret.len);
+        }
+
+        /// Read a single MQTT packet into `buffer` using `MQTTPacket_readnb`.
+        fn read(self: *Self, buffer: []u8) struct { msg_type: msgTypes, len: usize } {
+            self.transport.state = 0;
+            const raw_rc = c.MQTTPacket_readnb(
+                @ptrCast(&buffer[0]),
+                @intCast(buffer.len),
+                &self.transport,
+            );
+            const pkt_len: usize = if (raw_rc > 0 and self.transport.len > 0)
+                @intCast(self.transport.len)
+            else
+                0;
+            return .{
+                .msg_type = @enumFromInt(raw_rc),
+                .len = pkt_len,
+            };
+        }
+
+        /// Callback invoked when a subscribed `PUBLISH` packet arrives from the broker.
+        pub fn process_subscribe(self: *Self, response: publish_response) void {
+            if (self.on_subscribe) |cb| {
+                cb(self.on_subscribe_ctx, response);
+            }
+        }
+
+        /// Serialize and enqueue an outbound `PUBLISH` message using the static TX and QoS pools.
+        pub fn publish(
+            self: *Self,
+            topic: []const u8,
+            payload: []const u8,
+            qos: QoS,
+        ) !void {
+            const id: u16 = if (qos == .qos0) 0 else self.generatePacketId();
+            const pkt = try self.pools.createPublish(topic, payload, qos, false, id, 0);
+            var pkt_owned_by_slot = false;
+            errdefer if (!pkt_owned_by_slot) {
+                self.pools.freeTxPacket(pkt) catch {};
+            };
+
+            if (qos == .qos1) {
+                const deadline = rtx.kernel.getTickCount() +% default_qos_retry_ms;
+                pkt.in_flight = true;
+                const slot = try self.pools.allocQosSlot(id, deadline, .wait_puback, pkt, 0);
+                pkt_owned_by_slot = true;
+                errdefer self.pools.freeQosSlot(slot) catch {};
+
+                try self.insertQosSlot(slot);
+                errdefer _ = self.removeAndFreeQosSlot(id, .wait_puback);
+
+                try self.txQueue.put(&.{ .tx = pkt }, 0, 0);
+            } else {
+                pkt.in_flight = false;
+                try self.txQueue.put(&.{ .tx = pkt }, 0, 0);
+            }
+        }
+
+        fn insertQosSlot(self: *Self, slot: *QosSlotType) !void {
+            try self.qosMutex.acquire(rtx.osWaitForever);
+            defer self.qosMutex.release() catch {};
+
+            for (&self.qosSlots) |*entry| {
+                if (entry.* == null) {
+                    entry.* = slot;
+                    return;
+                }
+            }
+            return mqtt_error.enqueue_failed;
+        }
+
+        fn removeAndFreeQosSlot(self: *Self, packetId: u16, expected_state: QosSlotState) bool {
+            self.qosMutex.acquire(rtx.osWaitForever) catch return false;
+            defer self.qosMutex.release() catch {};
+
+            for (&self.qosSlots) |*entry| {
+                if (entry.*) |slot| {
+                    if (slot.packetId == packetId and slot.state == expected_state) {
+                        entry.* = null;
+                        self.pools.freeQosSlot(slot) catch {};
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        /// Check for expired QoS 1 packets and re-enqueue them with the MQTT `DUP` bit set.
+        fn pruneAndRetryQos1(self: *Self) !void {
+            const now = rtx.kernel.getTickCount();
+
+            try self.qosMutex.acquire(rtx.osWaitForever);
+            defer self.qosMutex.release() catch {};
+
+            for (&self.qosSlots) |*entry| {
+                if (entry.*) |slot| {
+                    if (slot.state == .wait_puback and @as(i32, @bitCast(now -% slot.timestamp_ms)) >= 0) {
+                        if (slot.tx_packet) |pkt| {
+                            // Set DUP bit (bit 3 of fixed header byte 0) in-place
+                            pkt.buf[0] |= (1 << 3);
+                            slot.retries +|= 1;
+                            slot.timestamp_ms = now +% default_qos_retry_ms;
+                            try self.txQueue.put(&.{ .tx = pkt }, 0, 0);
+                        }
+                    }
+                }
+            }
+        }
+
+        /// Drain and transmit all pending packets in `txQueue`.
+        pub fn processSendQueue(self: *Self) !void {
+            while (try self.txQueue.getMsg(0)) |item| {
+                switch (item.msg) {
+                    .control => |ctrl_pkt| {
+                        defer self.pools.freeControlPacket(ctrl_pkt) catch {};
+                        _ = try self.conn.send(ctrl_pkt.slice());
+                    },
+                    .tx => |tx_pkt| {
+                        const free_immediately = !tx_pkt.in_flight;
+                        errdefer if (free_immediately) {
+                            self.pools.freeTxPacket(tx_pkt) catch {};
+                        };
+
+                        _ = try self.conn.send(tx_pkt.slice());
+
+                        if (free_immediately) {
+                            try self.pools.freeTxPacket(tx_pkt);
+                        }
+                    },
+                }
+            }
+        }
+
+        /// Release all queued and in-flight pool blocks on disconnect.
+        fn cleanupInFlight(self: *Self) void {
+            while (self.txQueue.getMsg(0) catch null) |item| {
+                switch (item.msg) {
+                    .control => |ctrl_pkt| self.pools.freeControlPacket(ctrl_pkt) catch {},
+                    .tx => |tx_pkt| {
+                        if (!tx_pkt.in_flight) {
+                            self.pools.freeTxPacket(tx_pkt) catch {};
+                        }
+                    },
+                }
+            }
+
+            if (self.qosMutex.acquire(rtx.osWaitForever)) |_| {
+                defer self.qosMutex.release() catch {};
+                for (&self.qosSlots) |*entry| {
+                    if (entry.*) |slot| {
+                        entry.* = null;
+                        self.pools.freeQosSlot(slot) catch {};
+                    }
+                }
+            } else |_| {}
+
+            self.pingQueue.reset() catch {};
+        }
+
+        fn onPingTimer(self: *Self) void {
+            const curr_tick = rtx.kernel.getTickCount();
+            self.pingQueue.put(&curr_tick, 0, 0) catch return;
+            self.pingCounter +|= 1;
+
+            const ping_pkt = self.pools.createPing(0) catch return;
+            self.txQueue.put(&.{ .control = ping_pkt }, 0, 0) catch {
+                self.pools.freeControlPacket(ping_pkt) catch {};
+            };
+        }
+
+        /// Connect to the MQTT broker and subscribe to configured topics.
+        pub fn connect(self: *Self, uri: std.Uri) !void {
+            self.state = .connecting;
+            self.connectionCounter +|= 1;
+            errdefer {
+                self.state = .err;
+                self.conn.close() catch {};
+            }
+
+            try self.conn.open(uri, null);
+
+            const conn_pkt = try self.pools.createConnect(
+                self.client_id,
+                self.username,
+                self.password,
+                0,
+            );
+            self.txQueue.put(&.{ .tx = conn_pkt }, 0, 0) catch |err| {
+                self.pools.freeTxPacket(conn_pkt) catch {};
+                return err;
+            };
+
+            try self.processSendQueue();
+
+            // Wait for CONNACK
+            if (try self.conn.waitRx(5)) {
+                const rx_pkt = try self.pools.allocRxPublish(0);
+                defer self.pools.freeRxPublish(rx_pkt) catch {};
+
+                const read_ret = self.read(&rx_pkt.raw_buf);
+                if (read_ret.msg_type == .connack) {
+                    try deserialize.connack(rx_pkt.raw_buf[0..read_ret.len]);
+                } else {
+                    return mqtt_error.connect_failed;
+                }
+            } else {
+                return mqtt_error.connect_failed;
+            }
+
+            // Subscribe if subscription topics are configured
+            if (self.sub_topics.len > 0 and self.sub_topics.len == self.sub_qos.len) {
+                const packetId = self.generatePacketId();
+                const sub_pkt = try self.pools.createSubscribe(
+                    packetId,
+                    self.sub_topics,
+                    self.sub_qos,
+                    0,
+                );
+                self.txQueue.put(&.{ .tx = sub_pkt }, 0, 0) catch |err| {
+                    self.pools.freeTxPacket(sub_pkt) catch {};
+                    return err;
+                };
+
+                try self.processSendQueue();
+
+                if (try self.conn.waitRx(5)) {
+                    const rx_pkt = try self.pools.allocRxPublish(0);
+                    defer self.pools.freeRxPublish(rx_pkt) catch {};
+
+                    const read_ret = self.read(&rx_pkt.raw_buf);
+                    if (read_ret.msg_type == .suback) {
+                        var granted_qos: [8]QoS = .{.qos0} ** 8;
+                        const max_subs = @min(granted_qos.len, self.sub_qos.len);
+                        const res = try deserialize.suback(
+                            rx_pkt.raw_buf[0..read_ret.len],
+                            granted_qos[0..max_subs],
+                        );
+                        if (res.packetId != packetId) {
+                            return mqtt_error.parse_failed;
+                        }
+                    } else {
+                        return mqtt_error.connect_failed;
+                    }
+                } else {
+                    return mqtt_error.connect_failed;
+                }
+            }
+
+            self.state = .connected;
+            try self.pingTimer.start(keepAliveInterval_ms);
+        }
+
+        /// Disconnect cleanly from the MQTT broker.
+        pub fn disconnect(self: *Self) !void {
+            self.state = .disconnecting;
+            self.pingTimer.stop() catch {};
+            defer {
+                self.conn.close() catch {};
+                self.cleanupInFlight();
+                self.state = .not_connected;
+                self.disconnectionCounter +|= 1;
+            }
+
+            const disc_pkt = try self.pools.createDisconnect(0);
+            self.txQueue.put(&.{ .control = disc_pkt }, 0, 0) catch |err| {
+                self.pools.freeControlPacket(disc_pkt) catch {};
+                return err;
+            };
+            try self.processSendQueue();
+        }
+
+        /// Run a single connected session loop until disconnected or error.
+        pub fn loop(self: *Self, uri: std.Uri) !void {
+            try self.connect(uri);
+            defer self.disconnect() catch {};
+
+            while (true) {
+                try self.pruneAndRetryQos1();
+                try self.processSendQueue();
+
+                while (self.conn.waitRx(1) catch false) {
+                    const rx_pkt = try self.pools.allocRxPublish(0);
+                    defer self.pools.freeRxPublish(rx_pkt) catch {};
+
+                    const read_ret = self.read(&rx_pkt.raw_buf);
+                    switch (read_ret.msg_type) {
+                        .try_again => {},
+                        .publish => {
+                            try self.pools.parseRxPublish(rx_pkt, read_ret.len);
+
+                            if (rx_pkt.response.qos == .qos1) {
+                                const ack_pkt = try self.pools.createPuback(rx_pkt.response.packetId, 0);
+                                self.txQueue.put(&.{ .control = ack_pkt }, 0, 0) catch |err| {
+                                    self.pools.freeControlPacket(ack_pkt) catch {};
+                                    return err;
+                                };
+                                try self.processSendQueue();
+                            }
+
+                            if (rx_pkt.response.qos != .qos2) {
+                                self.process_subscribe(rx_pkt.response);
+                            }
+                        },
+                        .puback => {
+                            const resp = try deserialize.puback(rx_pkt.raw_buf[0..read_ret.len]);
+                            if (!self.removeAndFreeQosSlot(resp.packetId, .wait_puback)) {
+                                return mqtt_error.qos_packet_not_found;
+                            }
+                        },
+                        .pingresp => {
+                            _ = self.pingQueue.getMsg(0) catch null;
+                        },
+                        .connack => {
+                            try deserialize.connack(rx_pkt.raw_buf[0..read_ret.len]);
+                        },
+                        .suback => {
+                            var granted_qos: [8]QoS = .{.qos0} ** 8;
+                            _ = try deserialize.suback(rx_pkt.raw_buf[0..read_ret.len], &granted_qos);
+                        },
+                        .unsuback, .pubrec, .pubrel, .pubcomp => {},
+                        .connect, .subscribe, .disconnect, .unsubscribe, .pingreq, .err_msg => break,
+                    }
+                }
+            }
+        }
+
+        fn taskRunner(self: ?*Self) void {
+            const client = self orelse return;
+            while (true) {
+                client.loop(client.uri) catch {
+                    client.cleanupInFlight();
+                    rtx.osDelay(1000) catch {};
+                };
+            }
         }
     };
 }
