@@ -4,6 +4,7 @@ const rtx = @import("cmsis_rtx");
 const connection = @import("connection.zig");
 const simpleConnection = @import("simpleConnection.zig");
 const ntp = @import("ntp.zig");
+const mqtt = @import("mqtt.zig");
 
 var jobQueue = rtx.JobQueue(
     rtx.JobMsg(anyopaque),
@@ -74,6 +75,8 @@ const mainRunType = struct {
             self,
             0,
         );
+
+        try mqtt.service.init();
     }
 
     fn tcpip_init_done(arg: ?*anyopaque) callconv(.c) void {
@@ -110,6 +113,7 @@ const mainRunType = struct {
         board.lpuart2.write("MISO2 starting\r\n") catch {};
 
         const ntp_uri: std.Uri = std.Uri.parse("ntp://pool.ntp.org:123") catch unreachable;
+        const mqtt_uri: std.Uri = std.Uri.parse("mqtt://test.mosquitto.org:1883") catch unreachable;
 
         // ---------------------------------------------------------------
 
@@ -197,6 +201,16 @@ const mainRunType = struct {
                     self.?.ntpTimer.start(@as(u32, 15 * 60 * 1000)) catch unreachable;
 
                     _ = board.c.printf("NTP Acquired: %u\r\n", self.?.ntpSyncTime);
+
+                    if (!self.?.mainState.ntp_acquired) {
+                        self.?.mainState.ntp_acquired = true;
+
+                        mqtt.service.start(
+                            mqtt_uri,
+                            "miso2",
+                            .osPriorityNormal,
+                        ) catch unreachable;
+                    }
 
                     self.?.mainState.dhcp_up = true;
                 }

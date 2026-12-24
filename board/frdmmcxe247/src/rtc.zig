@@ -62,7 +62,7 @@ pub fn Rtc(
 
             return rtc.*.TSR;
         }
-        // Set timestamp, returns timestamp difference
+        /// Set timestamp, returns timestamp difference
         pub fn set_timestamp(self: *@This(), val: u32) u64 {
             _ = self;
             //_ = val;

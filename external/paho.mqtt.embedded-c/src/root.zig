@@ -910,6 +910,9 @@ pub fn MqttClient(
         on_subscribe: ?SubscribeCallbackFn = null,
         on_subscribe_ctx: ?*anyopaque = null,
 
+        initialized: bool = false,
+        started: bool = false,
+
         pub fn default() Self {
             return .{
                 .conn = undefined,
@@ -941,11 +944,15 @@ pub fn MqttClient(
                 .sub_qos = &.{},
                 .on_subscribe = null,
                 .on_subscribe_ctx = null,
+                .initialized = false,
+                .started = false,
             };
         }
 
         /// Initialize pools, queues, mutex, timer, and connection (does not start the thread yet).
-        pub fn init(self: *Self, pool_attr_bits: u32) !void {
+        pub fn init(self: *Self, pool_attr_bits: u32) rtx.osError!void {
+            if (self.initialized) return;
+
             self.qosSlots = .{null} ** pool_config.qos_pool_count;
             self.connectionCounter = 0;
             self.disconnectionCounter = 0;
@@ -968,7 +975,7 @@ pub fn MqttClient(
             try self.pingTimer.new(.osTimerPeriodic, self, 0);
             errdefer self.pingTimer.delete() catch {};
 
-            try self.conn.init();
+            self.conn.init() catch return rtx.osError.osError;
             self.transport = .{
                 .getfn = getFn,
                 .sck = @ptrCast(&self.conn),
@@ -977,18 +984,24 @@ pub fn MqttClient(
                 .len = 0,
                 .state = 0,
             };
+            self.initialized = true;
         }
 
-        /// Start the MQTT client RTOS thread.
+        /// Start the MQTT client RTOS thread (only starts once).
         pub fn start(
             self: *Self,
             uri: std.Uri,
             client_id: []const u8,
             priority: rtx.thread.osThreadPriority,
-        ) !void {
+        ) rtx.osError!void {
+            if (self.started) return;
+            if (!self.initialized) {
+                try self.init(0);
+            }
             self.uri = uri;
             self.client_id = client_id;
             try self.thread.new(self, 0, priority);
+            self.started = true;
         }
 
         pub fn deinit(self: *Self) !void {
@@ -1198,6 +1211,7 @@ pub fn MqttClient(
                 self.conn.close() catch {};
             }
 
+            try self.conn.init();
             try self.conn.open(uri, null);
 
             const conn_pkt = try self.pools.createConnect(
