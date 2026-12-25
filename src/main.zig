@@ -123,7 +123,7 @@ const mainRunType = struct {
         board.lpuart2.write("MISO2 starting\r\n") catch {};
 
         const ntp_uri: std.Uri = std.Uri.parse("ntp://pool.ntp.org:123") catch unreachable;
-        const mqtt_uri: std.Uri = std.Uri.parse("mqtt://test.mosquitto.org:1883") catch unreachable;
+        const mqtt_uri: std.Uri = std.Uri.parse("mqtt://broker.emqx.io:1883") catch unreachable;
 
         // ---------------------------------------------------------------
 
