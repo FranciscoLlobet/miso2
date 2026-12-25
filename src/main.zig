@@ -60,6 +60,10 @@ const mainRunType = struct {
         dhcp_up = 1 << 3,
         dhcp_down = 1 << 4,
         mqtt_started = 1 << 5,
+        mqtt_connected = 1 << 6,
+        mqtt_disconnected = 1 << 7,
+        mqtt_error = 1 << 8,
+        mqtt_ping = 1 << 9,
     };
 
     pub fn ntp_trigger(self: *@This()) void {
@@ -109,6 +113,20 @@ const mainRunType = struct {
         ) catch unreachable;
     }
 
+    /// Send MQTT lifecycle event notifications to main loop
+    fn mqtt_event_cb(arg: ?*anyopaque, event: mqtt.MqttClientEvent) void {
+        const thread = rtx.thread.create(arg) catch return;
+
+        const flag: mainEvents = switch (event) {
+            .connected => .mqtt_connected,
+            .disconnected => .mqtt_disconnected,
+            .error_state => .mqtt_error,
+            .ping => .mqtt_ping,
+        };
+
+        _ = thread.flagsSet(@intFromEnum(flag)) catch {};
+    }
+
     /// Main task loop runner
     fn runner(self: ?*@This()) void {
         self.?.ntpSyncTime = 0;
@@ -148,6 +166,11 @@ const mainRunType = struct {
 
         board.netif.set_callbacks(
             dhcp_up_down,
+            self.?.thread.getId(),
+        );
+
+        mqtt.service.setEventCallback(
+            mqtt_event_cb,
             self.?.thread.getId(),
         );
 
@@ -244,6 +267,26 @@ const mainRunType = struct {
                     self.?.ntpSyncCount = 0;
                     self.?.ntpLastPeer = null;
                     self.?.mainState.dhcp_up = false;
+                }
+
+                // MQTT lifecycle events
+                if (0 != (flags & @intFromEnum(mainEvents.mqtt_connected))) {
+                    self.?.mainState.mqtt_running = true;
+                    _ = board.c.printf("MQTT connected\r\n");
+                }
+
+                if (0 != (flags & @intFromEnum(mainEvents.mqtt_disconnected))) {
+                    self.?.mainState.mqtt_running = false;
+                    _ = board.c.printf("MQTT disconnected\r\n");
+                }
+
+                if (0 != (flags & @intFromEnum(mainEvents.mqtt_error))) {
+                    self.?.mainState.mqtt_running = false;
+                    _ = board.c.printf("MQTT error\r\n");
+                }
+
+                if (0 != (flags & @intFromEnum(mainEvents.mqtt_ping))) {
+                    _ = board.c.printf("MQTT ping\r\n");
                 }
             } else {
                 // No event during time loop

@@ -30,6 +30,8 @@ pub const mqtt_error = mqtt.mqtt_error;
 pub const MqttPoolConfig = mqtt.MqttPoolConfig;
 pub const MqttPools = mqtt.MqttPools;
 pub const MqttClient = mqtt.MqttClient;
+pub const MqttClientEvent = mqtt.MqttClientEvent;
+pub const MqttClientEventCallbackFn = mqtt.MqttClientEventCallbackFn;
 
 pub const fw_update_topic = "zig/fw";
 pub const conf_update_topic = "zig/conf";
@@ -57,7 +59,11 @@ pub fn MqttApp(
     return struct {
         const Self = @This();
 
-        pub const ClientType = mqtt.MqttClient(TcpConnectionType, name, pool_config);
+        pub const ClientType = mqtt.MqttClient(
+            TcpConnectionType,
+            name,
+            pool_config,
+        );
 
         client: ClientType = ClientType.default(),
 
@@ -70,6 +76,9 @@ pub fn MqttApp(
             .qos1,
         },
 
+        on_event: ?MqttClientEventCallbackFn = null,
+        on_event_ctx: ?*anyopaque = null,
+
         pub fn default() Self {
             return .{
                 .client = ClientType.default(),
@@ -81,16 +90,30 @@ pub fn MqttApp(
                     .qos1,
                     .qos1,
                 },
+                .on_event = null,
+                .on_event_ctx = null,
             };
         }
 
-        /// Initialize the MQTT client pools, queues, keep-alive timer, and subscribe callback.
+        /// Initialize the MQTT client pools, queues, keep-alive timer, and callbacks.
         pub fn init(self: *Self) !void {
             try self.client.init(0);
             self.client.sub_topics = &self.sub_topics;
             self.client.sub_qos = &self.sub_qos;
             self.client.on_subscribe = onSubscribeTrampoline;
             self.client.on_subscribe_ctx = @ptrCast(self);
+            self.client.on_event = onEventTrampoline;
+            self.client.on_event_ctx = @ptrCast(self);
+        }
+
+        /// Register an application-level callback for MQTT lifecycle events.
+        pub fn setEventCallback(
+            self: *Self,
+            cb: ?MqttClientEventCallbackFn,
+            ctx: ?*anyopaque,
+        ) void {
+            self.on_event = cb;
+            self.on_event_ctx = ctx;
         }
 
         /// Start the MQTT client RTOS thread and connect to `uri`.
@@ -104,6 +127,8 @@ pub fn MqttApp(
             self.client.sub_qos = &self.sub_qos;
             self.client.on_subscribe = onSubscribeTrampoline;
             self.client.on_subscribe_ctx = @ptrCast(self);
+            self.client.on_event = onEventTrampoline;
+            self.client.on_event_ctx = @ptrCast(self);
             try self.client.start(uri, client_id, priority);
         }
 
@@ -140,6 +165,18 @@ pub fn MqttApp(
         fn onSubscribeTrampoline(ctx: ?*anyopaque, response: publish_response) void {
             const self: *Self = @ptrCast(@alignCast(ctx orelse return));
             self.process_subscribe(response);
+        }
+
+        /// Handle MQTT lifecycle events inside `MqttApp` and forward to any registered listener.
+        pub fn process_event(self: *Self, event: MqttClientEvent) void {
+            if (self.on_event) |cb| {
+                cb(self.on_event_ctx, event);
+            }
+        }
+
+        fn onEventTrampoline(ctx: ?*anyopaque, event: MqttClientEvent) void {
+            const self: *Self = @ptrCast(@alignCast(ctx orelse return));
+            self.process_event(event);
         }
 
         pub fn deinit(self: *Self) !void {

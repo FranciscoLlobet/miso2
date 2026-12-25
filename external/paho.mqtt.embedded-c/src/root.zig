@@ -287,7 +287,7 @@ pub const deserialize = struct {
         if (mqtt_ok == c.MQTTDeserialize_connack(
             &sessionPresent,
             &connack_rc,
-            @constCast(@ptrCast(&buffer[0])),
+            @ptrCast(@constCast(&buffer[0])),
             @intCast(buffer.len),
         )) {
             if (connack_rc != c.MQTT_CONNECTION_ACCEPTED) {
@@ -847,7 +847,22 @@ pub fn MqttPools(comptime name: []const u8, comptime config: MqttPoolConfig) typ
 }
 
 /// Subscribe callback signature invoked when an inbound `PUBLISH` packet is received.
-pub const SubscribeCallbackFn = *const fn (ctx: ?*anyopaque, response: publish_response) void;
+pub const SubscribeCallbackFn = *const fn (
+    ctx: ?*anyopaque,
+    response: publish_response,
+) void;
+
+pub const MqttClientEvent = enum(u32) {
+    disconnected,
+    connected,
+    error_state,
+    ping,
+};
+
+pub const MqttClientEventCallbackFn = *const fn (
+    ctx: ?*anyopaque,
+    event: MqttClientEvent,
+) void;
 
 /// MQTT Client application integrating connection transport, static memory pools,
 /// QoS 1 retransmission, CMSIS-RTX thread & keep-alive ping timer.
@@ -910,6 +925,9 @@ pub fn MqttClient(
         on_subscribe: ?SubscribeCallbackFn = null,
         on_subscribe_ctx: ?*anyopaque = null,
 
+        on_event: ?MqttClientEventCallbackFn = null,
+        on_event_ctx: ?*anyopaque = null,
+
         initialized: bool = false,
         started: bool = false,
 
@@ -944,6 +962,9 @@ pub fn MqttClient(
                 .sub_qos = &.{},
                 .on_subscribe = null,
                 .on_subscribe_ctx = null,
+                .on_event = null,
+                .on_event_ctx = null,
+
                 .initialized = false,
                 .started = false,
             };
@@ -1056,6 +1077,13 @@ pub fn MqttClient(
         pub fn process_subscribe(self: *Self, response: publish_response) void {
             if (self.on_subscribe) |cb| {
                 cb(self.on_subscribe_ctx, response);
+            }
+        }
+
+        /// Notify the registered lifecycle event callback (called from `mqtt_task`).
+        inline fn notifyEvent(self: *Self, event: MqttClientEvent) void {
+            if (self.on_event) |cb| {
+                cb(self.on_event_ctx, event);
             }
         }
 
@@ -1283,6 +1311,7 @@ pub fn MqttClient(
 
             self.state = .connected;
             try self.pingTimer.start(keepAliveInterval_ms);
+            self.notifyEvent(.connected);
         }
 
         /// Disconnect cleanly from the MQTT broker.
@@ -1294,6 +1323,7 @@ pub fn MqttClient(
                 self.cleanupInFlight();
                 self.state = .not_connected;
                 self.disconnectionCounter +|= 1;
+                self.notifyEvent(.disconnected);
             }
 
             const disc_pkt = try self.pools.createDisconnect(0);
@@ -1309,7 +1339,7 @@ pub fn MqttClient(
             try self.connect(uri);
             defer self.disconnect() catch {};
 
-            while (true) {
+            session: while (true) {
                 try self.pruneAndRetryQos1();
                 try self.processSendQueue();
 
@@ -1344,6 +1374,7 @@ pub fn MqttClient(
                         },
                         .pingresp => {
                             _ = self.pingQueue.getMsg(0) catch null;
+                            self.notifyEvent(.ping);
                         },
                         .connack => {
                             try deserialize.connack(rx_pkt.raw_buf[0..read_ret.len]);
@@ -1353,7 +1384,7 @@ pub fn MqttClient(
                             _ = try deserialize.suback(rx_pkt.raw_buf[0..read_ret.len], &granted_qos);
                         },
                         .unsuback, .pubrec, .pubrel, .pubcomp => {},
-                        .connect, .subscribe, .disconnect, .unsubscribe, .pingreq, .err_msg => break,
+                        .connect, .subscribe, .disconnect, .unsubscribe, .pingreq, .err_msg => break :session,
                     }
                 }
             }
@@ -1363,7 +1394,9 @@ pub fn MqttClient(
             const client = self orelse return;
             while (true) {
                 client.loop(client.uri) catch {
+                    client.state = .err;
                     client.cleanupInFlight();
+                    client.notifyEvent(.error_state);
                     rtx.osDelay(1000) catch {};
                 };
             }
