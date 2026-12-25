@@ -79,7 +79,6 @@ pub fn build(b: *std.Build) void {
     });
     const mqtt_lib = mqtt_dep.artifact("paho_mqtt_embedded_c");
     const mqtt_mod = mqtt_dep.module("paho_mqtt_embedded_c");
-    mqtt_mod.addImport("cmsis_rtx", cmsis_rtx_mod);
 
     // Inject board-owned lwipopts.h and CMSIS headers into the lwip package —
     // analogous to how rtx_config/ and device headers are injected into cmsis_rtx.
