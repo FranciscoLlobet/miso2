@@ -50,6 +50,10 @@ const ipv4Peer = struct {
     pub inline fn asAddr(self: *@This()) *c.sockaddr {
         return @ptrCast(&self.addr);
     }
+
+    pub inline fn toPeerAddress(self: *const @This()) connection.PeerAddress {
+        return connection.PeerAddress.fromIp4Raw(self.addr.sin_addr.s_addr);
+    }
 };
 
 /// Experimental — IPv6 support not yet validated.
@@ -70,6 +74,10 @@ const ipv6Peer = struct {
 
     pub inline fn asAddr(self: *@This()) *c.sockaddr {
         return @ptrCast(&self.addr);
+    }
+
+    pub inline fn toPeerAddress(self: *const @This()) connection.PeerAddress {
+        return .{ .ip6 = @bitCast(self.addr.sin6_addr) };
     }
 };
 
@@ -226,6 +234,10 @@ pub fn LwipConnection(comptime proto: connection.proto) type {
 
         pub fn getProto(_: *@This()) connection.proto {
             return proto;
+        }
+
+        pub fn getPeerAddress(self: *const @This()) connection.PeerAddress {
+            return self.peer.toPeerAddress();
         }
     };
 }

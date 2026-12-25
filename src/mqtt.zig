@@ -148,4 +148,7 @@ pub fn MqttApp(
     };
 }
 
-pub var service = MqttApp("mqtt", default_pool_config).default();
+pub var service = MqttApp(
+    "mqtt",
+    default_pool_config,
+).default();

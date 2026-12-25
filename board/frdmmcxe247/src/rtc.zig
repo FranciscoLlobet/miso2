@@ -62,19 +62,25 @@ pub fn Rtc(
 
             return rtc.*.TSR;
         }
-        /// Set timestamp, returns timestamp difference
+        /// Set timestamp, returns timestamp difference.
+        /// Avoids stopping the RTC and rewriting TSR when the timestamp already matches.
         pub fn set_timestamp(self: *@This(), val: u32) u64 {
             _ = self;
-            //_ = val;
+            const target_val: u32 = if (val != 0) val else 1;
+            const prev_val = rtc.*.TSR;
+            const diff = @abs(@as(i64, @intCast(target_val)) - @as(i64, @intCast(prev_val)));
+
+            if (diff == 0) {
+                return 0;
+            }
+
             c.RTC_StopTimer(rtc);
 
-            const prev_val = rtc.*.TSR;
-
-            rtc.*.TSR = if (val != 0) val else 1;
+            rtc.*.TSR = target_val;
 
             c.RTC_StartTimer(rtc);
 
-            return @abs(@as(i64, @intCast(val)) - @as(i64, @intCast(prev_val)));
+            return diff;
         }
     };
 }

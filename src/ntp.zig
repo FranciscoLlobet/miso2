@@ -24,6 +24,9 @@
 //! - <https://datatracker.ietf.org/doc/html/rfc5905>
 //!
 const std = @import("std");
+const connection = @import("connection.zig");
+
+pub const PeerAddress = connection.PeerAddress;
 
 const sntp_error = error{
     invalid_server_version,
@@ -112,10 +115,16 @@ const poll_interval = enum(u8) {
 
 const server_response_mask: u8 = (7 << 3) | (7 << 0);
 
+/// Parsed sNTP response
 pub const ntp_response = struct {
+    /// Timestamp in s
     timestamp_s: u32,
+    /// Sub seconds of timestamp
     timestamp_frac: u32,
+    /// Poll interval response from server
     poll_interval: u32,
+    /// Peer address of the responding NTP server
+    peer_addr: PeerAddress,
 };
 
 /// Non public sntp v4 packet
@@ -172,6 +181,7 @@ const sntp_v4_packet = packed struct {
         self: *@This(),
         origin_timestamp_s: u32,
         origin_timestamp_frac: u32,
+        peer_addr: PeerAddress,
     ) sntp_error!ntp_response {
 
         // Check for the server response header
@@ -215,6 +225,7 @@ const sntp_v4_packet = packed struct {
             .timestamp_s = server_timestamp_s,
             .timestamp_frac = server_timestamp_frac,
             .poll_interval = next_poll_interval,
+            .peer_addr = peer_addr,
         };
     }
 };
@@ -258,6 +269,7 @@ pub fn Ntp(connectionType: type) type {
             const server_time = try packet.process_server_packet(
                 originate_timestamp_s,
                 originate_timestamp_frac,
+                self.conn.getPeerAddress(),
             );
 
             //try system.time.setTimeFromNtp(server_time.timestamp_s);

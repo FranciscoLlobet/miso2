@@ -43,8 +43,8 @@
 
 /* Default thread stack: 512 bytes (upstream default: 3072) */
 #define OS_STACK_SIZE               3072
-/* Idle thread stack: 256 bytes (upstream default: 512) */
-#define OS_IDLE_THREAD_STACK_SIZE   512
+/* Idle thread stack: 1024 bytes (Debug Zig wrappers + FPU context save) */
+#define OS_IDLE_THREAD_STACK_SIZE   1024
 #define OS_IDLE_THREAD_TZ_MOD_ID    0
 #define OS_IDLE_THREAD_CLASS        0
 #define OS_IDLE_THREAD_ZONE         0
@@ -57,8 +57,8 @@
 #define OS_TIMER_OBJ_MEM            0
 #define OS_TIMER_NUM                1
 #define OS_TIMER_THREAD_PRIO        40
-/* Timer thread stack: 256 bytes (upstream default: 512) */
-#define OS_TIMER_THREAD_STACK_SIZE  512
+/* Timer thread stack: 2048 bytes (Debug Zig StaticTimer callbacks + FPU context save) */
+#define OS_TIMER_THREAD_STACK_SIZE  2048
 #define OS_TIMER_THREAD_TZ_MOD_ID   0
 #define OS_TIMER_THREAD_CLASS       0
 #define OS_TIMER_THREAD_ZONE        0
