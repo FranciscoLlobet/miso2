@@ -311,5 +311,9 @@ pub fn StaticThread(
         pub fn yield(_: *const @This()) osError!void {
             return thread.yield();
         }
+
+        pub fn getId(self: *const @This()) osThreadId_t {
+            return self.thread.id;
+        }
     };
 }

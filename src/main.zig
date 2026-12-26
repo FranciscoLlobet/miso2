@@ -4,6 +4,7 @@ const rtx = @import("cmsis_rtx");
 const connection = @import("connection.zig");
 const simpleConnection = @import("simpleConnection.zig");
 const ntp = @import("ntp.zig");
+const mqtt = @import("mqtt.zig");
 
 var jobQueue = rtx.JobQueue(
     rtx.JobMsg(anyopaque),
@@ -23,10 +24,12 @@ var ntpService: ntp.Ntp(
 
 const mainRunType = struct {
     const main_event_wait_period: u32 = 1000;
+    const ntp_uri: std.Uri = std.Uri.parse("ntp://pool.ntp.org:123") catch unreachable;
+    const mqtt_uri: std.Uri = std.Uri.parse("mqtt://broker.emqx.io:1883") catch unreachable;
 
     thread: rtx.StaticThread(
         @This(),
-        24000,
+        8192,
         "main",
         runner,
     ),
@@ -34,6 +37,7 @@ const mainRunType = struct {
     //    ntpResponse: ntp.ntp_response,
     ntpSyncTime: u32,
     ntpSyncCount: u32,
+    ntpLastPeer: ?ntp.PeerAddress,
 
     ntpTimer: rtx.StaticTimer(
         @This(),
@@ -44,16 +48,24 @@ const mainRunType = struct {
     mainState: struct {
         dhcp_up: bool,
         ntp_acquired: bool,
+        mqtt_running: bool,
     } = .{
         .dhcp_up = false,
         .ntp_acquired = false,
+        .mqtt_running = false,
     },
 
     pub const mainEvents = enum(u32) {
+        tcp_ip_init_done = 1 << 0,
         trigger_ntp = 1 << 1,
         ntp_aquired = 1 << 2,
         dhcp_up = 1 << 3,
         dhcp_down = 1 << 4,
+        mqtt_started = 1 << 5,
+        mqtt_connected = 1 << 6,
+        mqtt_disconnected = 1 << 7,
+        mqtt_error = 1 << 8,
+        mqtt_ping = 1 << 9,
     };
 
     pub fn ntp_trigger(self: *@This()) void {
@@ -74,12 +86,14 @@ const mainRunType = struct {
             self,
             0,
         );
+
+        try mqtt.service.init();
     }
 
     fn tcpip_init_done(arg: ?*anyopaque) callconv(.c) void {
         const thread = rtx.thread.create(arg) catch unreachable;
 
-        _ = thread.flagsSet(1) catch unreachable;
+        _ = thread.flagsSet(@intFromEnum(mainEvents.tcp_ip_init_done)) catch unreachable;
     }
 
     fn getHostByName(name: []u8) board.c.ip_addr_t {
@@ -90,7 +104,10 @@ const mainRunType = struct {
         return ipAddr;
     }
 
+    /// Send DHCP up or down notification to main loop
     fn dhcp_up_down(arg: ?*anyopaque, up_down: bool) void {
+
+        // Get thread to notify from arg
         const tread = rtx.thread.create(arg) catch unreachable;
 
         _ = tread.flagsSet(
@@ -98,18 +115,32 @@ const mainRunType = struct {
         ) catch unreachable;
     }
 
+    /// Send MQTT lifecycle event notifications to main loop
+    fn mqtt_event_cb(arg: ?*anyopaque, event: mqtt.MqttClientEvent) void {
+        const thread = rtx.thread.create(arg) catch return;
+
+        const flag: mainEvents = switch (event) {
+            .connected => .mqtt_connected,
+            .disconnected => .mqtt_disconnected,
+            .error_state => .mqtt_error,
+            .ping => .mqtt_ping,
+        };
+
+        _ = thread.flagsSet(@intFromEnum(flag)) catch {};
+    }
+
+    /// Main task loop runner
     fn runner(self: ?*@This()) void {
-        //_ = self;
         self.?.ntpSyncTime = 0;
         self.?.ntpSyncCount = 0;
+        self.?.ntpLastPeer = null;
         self.?.mainState = .{
             .dhcp_up = false,
             .ntp_acquired = false,
+            .mqtt_running = false,
         };
 
         board.lpuart2.write("MISO2 starting\r\n") catch {};
-
-        const ntp_uri: std.Uri = std.Uri.parse("ntp://pool.ntp.org:123") catch unreachable;
 
         // ---------------------------------------------------------------
 
@@ -125,7 +156,7 @@ const mainRunType = struct {
         );
 
         _ = self.?.thread.flagsWait(
-            1,
+            @intFromEnum(mainEvents.tcp_ip_init_done),
             .osFlagsWaitAny,
             rtx.osWaitForever,
         ) catch unreachable;
@@ -134,7 +165,12 @@ const mainRunType = struct {
 
         board.netif.set_callbacks(
             dhcp_up_down,
-            self.?.thread.thread.id,
+            self.?.thread.getId(),
+        );
+
+        mqtt.service.setEventCallback(
+            mqtt_event_cb,
+            self.?.thread.getId(),
         );
 
         board.netif.dhcp_set_struct();
@@ -192,18 +228,29 @@ const mainRunType = struct {
                 if (0 != (flags & @intFromEnum(mainEvents.ntp_aquired))) {
                     self.?.ntpSyncTime = board.system_rtc.get_timestamp();
                     self.?.ntpSyncCount = 0;
+                    self.?.ntpLastPeer = null;
 
                     // Re-sync in 15minutes
                     self.?.ntpTimer.start(@as(u32, 15 * 60 * 1000)) catch unreachable;
 
                     _ = board.c.printf("NTP Acquired: %u\r\n", self.?.ntpSyncTime);
 
+                    if (!self.?.mainState.ntp_acquired) {
+                        self.?.mainState.ntp_acquired = true;
+
+                        mqtt.service.start(
+                            &mqtt_uri,
+                            "miso2",
+                            .osPriorityNormal,
+                        ) catch unreachable;
+                    }
+
                     self.?.mainState.dhcp_up = true;
                 }
 
                 // NTP Timer trigger
                 if (0 != (flags & @intFromEnum(mainEvents.trigger_ntp))) {
-                    self.?.process_ntp_trigger(ntp_uri) catch unreachable;
+                    self.?.process_ntp_trigger(&ntp_uri) catch unreachable;
                 }
 
                 // DHCP is up
@@ -216,7 +263,29 @@ const mainRunType = struct {
                 // DHCP is down
                 if (0 != (flags & @intFromEnum(mainEvents.dhcp_down))) {
                     self.?.ntpTimer.stop() catch unreachable;
+                    self.?.ntpSyncCount = 0;
+                    self.?.ntpLastPeer = null;
                     self.?.mainState.dhcp_up = false;
+                }
+
+                // MQTT lifecycle events
+                if (0 != (flags & @intFromEnum(mainEvents.mqtt_connected))) {
+                    self.?.mainState.mqtt_running = true;
+                    _ = board.c.printf("MQTT connected\r\n");
+                }
+
+                if (0 != (flags & @intFromEnum(mainEvents.mqtt_disconnected))) {
+                    self.?.mainState.mqtt_running = false;
+                    _ = board.c.printf("MQTT disconnected\r\n");
+                }
+
+                if (0 != (flags & @intFromEnum(mainEvents.mqtt_error))) {
+                    self.?.mainState.mqtt_running = false;
+                    _ = board.c.printf("MQTT error\r\n");
+                }
+
+                if (0 != (flags & @intFromEnum(mainEvents.mqtt_ping))) {
+                    _ = board.c.printf("MQTT ping\r\n");
                 }
             } else {
                 // No event during time loop
@@ -232,30 +301,52 @@ const mainRunType = struct {
 
     inline fn process_ntp_trigger(
         self: *@This(),
-        ntp_uri: std.Uri,
+        uri: *const std.Uri,
     ) rtx.osError!void {
         self.ntpTimer.stop() catch {};
 
         if (ntpService.getTimeFromServer(
-            ntp_uri,
+            uri,
             board.rtc.unix_to_ntp(
                 board.system_rtc.get_timestamp(),
             ),
             kernel.getTickCount(),
         )) |ntpResponse| {
-            const time_diff = board.system_rtc.set_timestamp(
-                board.rtc.ntp_to_unix(ntpResponse.timestamp_s),
+            const server_unix_s = board.rtc.ntp_to_unix(ntpResponse.timestamp_s);
+            const current_unix_s = board.system_rtc.get_timestamp();
+            const time_diff: u64 = @abs(
+                @as(i64, @intCast(server_unix_s)) - @as(i64, @intCast(current_unix_s)),
             );
+            const peer_changed = if (self.ntpLastPeer) |last_peer|
+                !last_peer.eql(ntpResponse.peer_addr)
+            else
+                false;
+
+            var sync_established = false;
 
             if (time_diff > 4) {
-                self.ntpSyncCount = 0;
+                // Large offset: step RTC and count this as the 1st consecutive attempt.
+                _ = board.system_rtc.set_timestamp(server_unix_s);
+                self.ntpSyncCount = 1;
+                self.ntpLastPeer = ntpResponse.peer_addr;
             } else if (time_diff <= 2) {
+                // Within tolerance: avoid stopping RTC / resetting TSR.
+                // Accept 2 attempts from different peers or 3 from the same peer.
                 self.ntpSyncCount += 1;
+                if (self.ntpSyncCount >= 3 or (self.ntpSyncCount >= 2 and peer_changed)) {
+                    sync_established = true;
+                }
+                self.ntpLastPeer = ntpResponse.peer_addr;
             } else {
-                // nothing
+                // 2 < time_diff <= 4: correct drift without breaking an ongoing streak.
+                _ = board.system_rtc.set_timestamp(server_unix_s);
+                if (self.ntpSyncCount == 0) {
+                    self.ntpSyncCount = 1;
+                }
+                self.ntpLastPeer = ntpResponse.peer_addr;
             }
 
-            if (self.ntpSyncCount >= 3) {
+            if (sync_established) {
                 _ = try self.thread.flagsSet(@intFromEnum(mainEvents.ntp_aquired));
             } else {
                 const nextSyncTime: u32 = if (ntpResponse.poll_interval > (60 * 60))
@@ -268,6 +359,7 @@ const mainRunType = struct {
             //_ = board.c.printf("NTP Sync: %u, %d\r\n", ntpResponse.timestamp_s, time_diff);
         } else |_| {
             self.ntpSyncCount = 0;
+            self.ntpLastPeer = null;
             try self.ntpTimer.start(16000);
         }
     }
@@ -278,7 +370,10 @@ const mainRunType = struct {
 };
 
 var main_task: mainRunType = undefined;
-var kernel = rtx.Kernel(idleThread, errorNotify).default();
+var kernel = rtx.Kernel(
+    idleThread,
+    errorNotify,
+).default();
 
 export fn zmain() noreturn {
     board.initPreKernel();
@@ -290,9 +385,23 @@ export fn zmain() noreturn {
     unreachable;
 }
 
+const RtxErrorInfo = struct {
+    code: ?rtx.osError = null,
+    object_id: ?*anyopaque = null,
+    thread_name: ?[*:0]const u8 = null,
+};
+
+var rtx_error_info: RtxErrorInfo = .{};
+
 fn errorNotify(code: rtx.osError, object_id: ?*anyopaque) noreturn {
-    _ = object_id;
-    _ = code catch {};
+    rtx_error_info = .{
+        .code = code,
+        .object_id = object_id,
+        .thread_name = if (code == rtx.osError.osRtxErrorStackOverflow and object_id != null)
+            board.c.osThreadGetName(object_id)
+        else
+            null,
+    };
 
     board.led_red.set();
 

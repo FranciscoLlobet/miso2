@@ -1,4 +1,4 @@
-// Copyright (c) 2023-2024 Francisco Llobet-Blandino and the "Miso Project".
+// Copyright (c) 2023-2026 Francisco Llobet-Blandino and the "Miso Project".
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -50,6 +50,10 @@ const ipv4Peer = struct {
     pub inline fn asAddr(self: *@This()) *c.sockaddr {
         return @ptrCast(&self.addr);
     }
+
+    pub inline fn toPeerAddress(self: *const @This()) connection.PeerAddress {
+        return connection.PeerAddress.fromIp4Raw(self.addr.sin_addr.s_addr);
+    }
 };
 
 /// Experimental — IPv6 support not yet validated.
@@ -70,6 +74,10 @@ const ipv6Peer = struct {
 
     pub inline fn asAddr(self: *@This()) *c.sockaddr {
         return @ptrCast(&self.addr);
+    }
+
+    pub inline fn toPeerAddress(self: *const @This()) connection.PeerAddress {
+        return .{ .ip6 = @bitCast(self.addr.sin6_addr) };
     }
 };
 
@@ -111,7 +119,7 @@ pub fn LwipConnection(comptime proto: connection.proto) type {
 
         pub fn deinit(_: *@This()) !void {}
 
-        pub fn open(self: *@This(), uri: std.Uri, local_port: ?u16) !void {
+        pub fn open(self: *@This(), uri: *const std.Uri, local_port: ?u16) !void {
             self.sd = INVALID_SOCKET;
 
             const host_component = uri.host.?;
@@ -226,6 +234,10 @@ pub fn LwipConnection(comptime proto: connection.proto) type {
 
         pub fn getProto(_: *@This()) connection.proto {
             return proto;
+        }
+
+        pub fn getPeerAddress(self: *const @This()) connection.PeerAddress {
+            return self.peer.toPeerAddress();
         }
     };
 }

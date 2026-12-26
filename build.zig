@@ -93,6 +93,7 @@ pub fn build(b: *std.Build) void {
     exe.root_module.addImport("board", board.module("board"));
     exe.root_module.addImport("cmsis_rtx", board.module("cmsis_rtx"));
     exe.root_module.addImport("lwip", board.module("lwip"));
+    exe.root_module.addImport("paho_mqtt_embedded_c", board.module("paho_mqtt_embedded_c"));
 
     exe.root_module.addObjectFile(b.path("external/picolibc/libc.a"));
 

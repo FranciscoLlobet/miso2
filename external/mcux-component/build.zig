@@ -46,9 +46,11 @@ pub fn build(b: *std.Build) void {
         .root = b.path("."),
         .flags = &.{
             "-std=c99",
+            "-Og",
             "-ffunction-sections",
             "-fdata-sections",
             "-fno-common",
+            "-fno-sanitize=undefined",
             "-DCPU_MCXE247VLQ",
         },
     });

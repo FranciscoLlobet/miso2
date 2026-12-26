@@ -47,10 +47,12 @@ pub fn build(b: *std.Build) void {
         .root = b.path("mcuxsdk-core/drivers"),
         .flags = &.{
             "-std=c99",
+            "-Og",
             "-Wall",
             "-ffunction-sections",
             "-fdata-sections",
             "-fno-common",
+            "-fno-sanitize=undefined",
         },
     });
 

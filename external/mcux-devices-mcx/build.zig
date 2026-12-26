@@ -55,6 +55,7 @@ pub fn build(b: *std.Build) void {
                 "-Og",
                 "-ffunction-sections",
                 "-fdata-sections",
+                "-fno-sanitize=undefined",
                 "-DCPU_MCXE247VLQ",
             },
         });

@@ -1,4 +1,4 @@
-// Copyright (c) 2023-2024 Francisco Llobet-Blandino and the "Miso Project".
+// Copyright (c) 2023-2026 Francisco Llobet-Blandino and the "Miso Project".
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the “Software”), to deal
@@ -158,6 +158,28 @@ pub const schemes = enum(u32) {
     }
 };
 
+pub const PeerAddress = union(enum) {
+    ip4: [4]u8,
+    ip6: [16]u8,
+
+    pub fn fromIp4Raw(s_addr: u32) PeerAddress {
+        return .{ .ip4 = @bitCast(s_addr) };
+    }
+
+    pub fn eql(self: PeerAddress, other: PeerAddress) bool {
+        return switch (self) {
+            .ip4 => |a| switch (other) {
+                .ip4 => |b| std.mem.eql(u8, &a, &b),
+                .ip6 => false,
+            },
+            .ip6 => |a| switch (other) {
+                .ip6 => |b| std.mem.eql(u8, &a, &b),
+                .ip4 => false,
+            },
+        };
+    }
+};
+
 pub fn Connection(comptime sslType: type) type {
     // Compile time checks
     if (sslType != void) {
@@ -176,7 +198,7 @@ pub fn Connection(comptime sslType: type) type {
             self.ssl = @TypeOf(self.ssl).create();
             try self.ssl.init();
         }
-        pub fn open(self: *@This(), uri: std.Uri, local_port: ?u16) !void {
+        pub fn open(self: *@This(), uri: *const std.Uri, local_port: ?u16) !void {
             try self.ssl.open(uri, local_port);
         }
         pub fn close(self: *@This()) !void {
@@ -190,6 +212,9 @@ pub fn Connection(comptime sslType: type) type {
         }
         pub fn waitRx(self: *@This(), timeout_s: u32) !bool {
             return self.ssl.waitRx(timeout_s);
+        }
+        pub fn getPeerAddress(self: *const @This()) PeerAddress {
+            return self.ssl.getPeerAddress();
         }
     };
 }

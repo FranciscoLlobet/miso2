@@ -27,10 +27,14 @@ pub const messageQueue = @import("messageQueue.zig");
 
 pub const jobQueue = @import("jobQueue.zig");
 
+pub const memoryPool = @import("memoryPool.zig");
+
 pub const StaticThread = thread.StaticThread;
 pub const StaticTimer = timer.StaticTimer;
 pub const StaticMutex = mutex.StaticMutex;
 pub const StaticSemaphore = semaphore.StaticSemaphore;
+pub const MemoryPool = memoryPool.MemoryPool;
+pub const StaticMemoryPool = memoryPool.StaticMemoryPool;
 pub const MessageQueue = messageQueue.MessageQueue;
 pub const StaticMessageQueue = messageQueue.StaticMessageQueue;
 
