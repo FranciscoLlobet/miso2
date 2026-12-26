@@ -3,12 +3,8 @@
 # so we have to add -nostdlib to the compiler configuration itself or
 # early compiler tests will fail. This can be removed when picolibc
 # requires at least version 0.54.2 of meson.
-c = ['ccache', 'clang-18', '-m32', '-target', 'thumbv7em-none-eabi', '-mfloat-abi=hard', '-mfpu=fpv4-sp-d16', '-nostdlib', '-ffreestanding']
-c_ld = '/usr/bin/arm-none-eabi-ld'
-ar = '/usr/bin/arm-none-eabi-ar'
-as =  ['ccache', 'clang-18', '-m32', '-target', 'thumbv7em-none-eabi', '-mfloat-abi=hard', '-mfpu=fpv4-sp-d16', '-nostdlib', '-ffreestanding']
-nm = '/usr/bin/arm-none-eabi-nm'
-strip = 'arm-none-eabi-strip'
+c = ['python-zig', 'cc', '-target', 'thumb-freestanding-eabihf', '-mcpu=cortex_m4+vfp4d16sp', '-nostdlib', '-ffreestanding', '-fno-sanitize=undefined']
+ar = ['python-zig', 'ar']
 # only needed to run tests
 exe_wrapper = ['sh', '-c', 'test -z "$PICOLIBC_TEST" || run-arm "$@"', 'run-arm']
 
@@ -18,21 +14,18 @@ cpu_family = 'arm'
 cpu = 'arm'
 endian = 'little'
 
-[properties]
+[built-in options]
 c_args = [
     '-Werror=double-promotion',
     '-Wno-unsupported-floating-point-opt',
-    '-fshort-enums']
+    '-fshort-enums',
+    '-fno-unwind-tables',
+    '-fno-asynchronous-unwind-tables']
 c_link_args = [
-    '-L/usr/lib/gcc/arm-none-eabi/10.3.1/thumb/v7e-m/fpv4-sp/hard',
-    '-L/usr/lib/gcc/arm-none-eabi/11.3.1/thumb/v7e-m/fpv4-sp/hard',
-    '-L/usr/lib/gcc/arm-none-eabi/12.2.1/thumb/v7e-m/fpv4-sp/hard',
-    '-L/usr/lib/gcc/arm-none-eabi/12.3.1/thumb/v7e-m/fpv4-sp/hard',
-    '-L/usr/lib/gcc/arm-none-eabi/13.2.1/thumb/v7e-m/fpv4-sp/hard',
-    '-L/usr/lib/gcc/arm-none-eabi/15.2.0/thumb/v7e-m/fpv4-sp/hard',
     '-Wl,-z,noexecstack',
     '-Wno-unused-command-line-argument']
 
+[properties]
 skip_sanity_check = true
 default_flash_addr = '0x00000000'
 default_flash_size = '0x00200000'

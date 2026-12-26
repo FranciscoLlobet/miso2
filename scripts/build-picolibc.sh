@@ -4,10 +4,14 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+if [ -d "${REPO_ROOT}/.venv/bin" ]; then
+    export PATH="${REPO_ROOT}/.venv/bin:${PATH}"
+fi
+
 PICOLIBC_SRC="${REPO_ROOT}/external/picolibc/picolibc"
 PICOLIBC_OUT="${REPO_ROOT}/external/picolibc"
 CROSS_FILE="scripts/cross-clang-thumbv7em-none-eabi-miso-rtx.txt"
-BUILD_DIR="./build"
+BUILD_DIR="./build-miso-rtx"
 OPT_LEVEL="2"
 
 cd "$PICOLIBC_SRC"

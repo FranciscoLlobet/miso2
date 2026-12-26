@@ -25,7 +25,7 @@ jobs:
 
     - name: Prepare Python Environment
       shell: bash
-      run : |
+      run: |
         uv sync
 
     - name: Install build deps
