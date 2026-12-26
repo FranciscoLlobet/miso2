@@ -24,6 +24,8 @@ var ntpService: ntp.Ntp(
 
 const mainRunType = struct {
     const main_event_wait_period: u32 = 1000;
+    const ntp_uri: std.Uri = std.Uri.parse("ntp://pool.ntp.org:123") catch unreachable;
+    const mqtt_uri: std.Uri = std.Uri.parse("mqtt://broker.emqx.io:1883") catch unreachable;
 
     thread: rtx.StaticThread(
         @This(),
@@ -140,9 +142,6 @@ const mainRunType = struct {
 
         board.lpuart2.write("MISO2 starting\r\n") catch {};
 
-        const ntp_uri: std.Uri = std.Uri.parse("ntp://pool.ntp.org:123") catch unreachable;
-        const mqtt_uri: std.Uri = std.Uri.parse("mqtt://broker.emqx.io:1883") catch unreachable;
-
         // ---------------------------------------------------------------
 
         // Use unique per-device MAC address derived from silicon ID.
@@ -240,7 +239,7 @@ const mainRunType = struct {
                         self.?.mainState.ntp_acquired = true;
 
                         mqtt.service.start(
-                            mqtt_uri,
+                            &mqtt_uri,
                             "miso2",
                             .osPriorityNormal,
                         ) catch unreachable;
@@ -251,7 +250,7 @@ const mainRunType = struct {
 
                 // NTP Timer trigger
                 if (0 != (flags & @intFromEnum(mainEvents.trigger_ntp))) {
-                    self.?.process_ntp_trigger(ntp_uri) catch unreachable;
+                    self.?.process_ntp_trigger(&ntp_uri) catch unreachable;
                 }
 
                 // DHCP is up
@@ -302,12 +301,12 @@ const mainRunType = struct {
 
     inline fn process_ntp_trigger(
         self: *@This(),
-        ntp_uri: std.Uri,
+        uri: *const std.Uri,
     ) rtx.osError!void {
         self.ntpTimer.stop() catch {};
 
         if (ntpService.getTimeFromServer(
-            ntp_uri,
+            uri,
             board.rtc.unix_to_ntp(
                 board.system_rtc.get_timestamp(),
             ),

@@ -119,7 +119,7 @@ pub fn LwipConnection(comptime proto: connection.proto) type {
 
         pub fn deinit(_: *@This()) !void {}
 
-        pub fn open(self: *@This(), uri: std.Uri, local_port: ?u16) !void {
+        pub fn open(self: *@This(), uri: *const std.Uri, local_port: ?u16) !void {
             self.sd = INVALID_SOCKET;
 
             const host_component = uri.host.?;

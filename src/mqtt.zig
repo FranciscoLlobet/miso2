@@ -116,7 +116,7 @@ pub const MqttService = struct {
     /// Start the MQTT RTX worker thread and connect to `uri`.
     pub fn start(
         self: *Self,
-        uri: std.Uri,
+        uri: *const std.Uri,
         client_id: []const u8,
         priority: rtx.thread.osThreadPriority,
     ) !void {

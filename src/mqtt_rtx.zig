@@ -586,7 +586,7 @@ pub fn MqttRtxApp(
         /// Start the MQTT client RTOS thread (only starts once).
         pub fn start(
             self: *Self,
-            uri: std.Uri,
+            uri: *const std.Uri,
             client_id: []const u8,
             priority: rtx.thread.osThreadPriority,
         ) rtx.osError!void {
@@ -594,7 +594,7 @@ pub fn MqttRtxApp(
             if (!self.initialized) {
                 try self.init(0);
             }
-            self.uri = uri;
+            self.uri = uri.*;
             self.client_id = client_id;
             try self.thread.new(self, 0, priority);
             self.started = true;
@@ -779,7 +779,7 @@ pub fn MqttRtxApp(
         }
 
         /// Connect to the MQTT broker and subscribe to configured topics.
-        pub fn connect(self: *Self, uri: std.Uri) !void {
+        pub fn connect(self: *Self, uri: *const std.Uri) !void {
             self.state = .connecting;
             self.connectionCounter +|= 1;
             errdefer {
@@ -887,7 +887,7 @@ pub fn MqttRtxApp(
         }
 
         /// Run a single connected session loop until disconnected or error.
-        pub fn loop(self: *Self, uri: std.Uri) !void {
+        pub fn loop(self: *Self, uri: *const std.Uri) !void {
             try self.connect(uri);
             defer self.disconnect() catch {};
 
@@ -945,7 +945,7 @@ pub fn MqttRtxApp(
         fn taskRunner(self: ?*Self) void {
             const client = self orelse return;
             while (true) {
-                client.loop(client.uri) catch {
+                client.loop(&client.uri) catch {
                     client.state = .err;
                     client.cleanupInFlight();
                     client.notifyEvent(.error_state);

@@ -198,7 +198,7 @@ pub fn Connection(comptime sslType: type) type {
             self.ssl = @TypeOf(self.ssl).create();
             try self.ssl.init();
         }
-        pub fn open(self: *@This(), uri: std.Uri, local_port: ?u16) !void {
+        pub fn open(self: *@This(), uri: *const std.Uri, local_port: ?u16) !void {
             try self.ssl.open(uri, local_port);
         }
         pub fn close(self: *@This()) !void {

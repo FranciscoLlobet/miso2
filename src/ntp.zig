@@ -245,7 +245,7 @@ pub fn Ntp(connectionType: type) type {
 
         pub fn getTimeFromServer(
             self: *@This(),
-            uri: std.Uri,
+            uri: *const std.Uri,
             originate_timestamp_s: u32,
             originate_timestamp_frac: u32,
         ) !ntp_response {
