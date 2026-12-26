@@ -403,11 +403,10 @@ pub fn MqttPools(comptime name: []const u8, comptime config: MqttPoolConfig) typ
     };
 }
 
-/// Subscribe callback signature invoked when an inbound `PUBLISH` packet is received.
-pub const SubscribeCallbackFn = *const fn (
-    ctx: ?*anyopaque,
-    response: publish_response,
-) void;
+/// Typed subscribe callback signature invoked when an inbound `PUBLISH` packet is received.
+pub fn SubscribeCallbackFn(comptime ContextType: type) type {
+    return *const fn (ctx: *ContextType, response: publish_response) void;
+}
 
 /// Outbound lifecycle events emitted by `MqttRtxApp`.
 pub const MqttClientEvent = enum(u32) {
@@ -417,20 +416,41 @@ pub const MqttClientEvent = enum(u32) {
     ping,
 };
 
-pub const MqttClientEventCallbackFn = *const fn (
-    ctx: ?*anyopaque,
-    event: MqttClientEvent,
-) void;
+/// Typed lifecycle event callback signature emitted by `MqttRtxApp`.
+pub fn MqttClientEventCallbackFn(comptime ContextType: type) type {
+    return *const fn (ctx: *ContextType, event: MqttClientEvent) void;
+}
+
+/// Initialization configuration for `MqttRtxApp`.
+pub fn MqttInitConfig(comptime ContextType: type) type {
+    return struct {
+        pool_attr_bits: u32 = 0,
+        sub_topics: []MQTTString = &.{},
+        sub_qos: []QoS = &.{},
+        ctx: *ContextType,
+    };
+}
 
 /// Generic CMSIS-RTX MQTT client application integrating transport, static memory pools,
 /// QoS 1 retransmission, RTOS worker thread, and keep-alive timer.
+///
+/// Follows the same compile-time typed-callback pattern as `rtx.StaticThread` and `rtx.StaticTimer`:
+/// `contextType`, `on_subscribe`, and `on_event` are mandatory comptime parameters so there is no
+/// `*anyopaque` type erasure, no runtime callback function pointers, no null-callback checks, and
+/// no trampoline casts.
 pub fn MqttRtxApp(
     comptime connectionType: type,
+    comptime contextType: type,
     comptime name: []const u8,
     comptime pool_config: MqttPoolConfig,
+    comptime on_subscribe: SubscribeCallbackFn(contextType),
+    comptime on_event: MqttClientEventCallbackFn(contextType),
 ) type {
     return struct {
         const Self = @This();
+
+        pub const ContextType = contextType;
+        pub const InitConfig = MqttInitConfig(contextType);
 
         pub const PoolsType = MqttPools(name, pool_config);
         pub const ControlPacketType = PoolsType.ControlPacketType;
@@ -480,13 +500,8 @@ pub fn MqttRtxApp(
         sub_topics: []MQTTString = &.{},
         sub_qos: []QoS = &.{},
 
-        /// Optional user callback invoked by `process_subscribe`.
-        on_subscribe: ?SubscribeCallbackFn = null,
-        on_subscribe_ctx: ?*anyopaque = null,
-
-        /// Optional user callback invoked on lifecycle events.
-        on_event: ?MqttClientEventCallbackFn = null,
-        on_event_ctx: ?*anyopaque = null,
+        /// Typed user context pointer passed to `on_subscribe` and `on_event` (set by `init`).
+        ctx: *contextType = undefined,
 
         initialized: bool = false,
         started: bool = false,
@@ -513,10 +528,7 @@ pub fn MqttRtxApp(
                 .password = null,
                 .sub_topics = &.{},
                 .sub_qos = &.{},
-                .on_subscribe = null,
-                .on_subscribe_ctx = null,
-                .on_event = null,
-                .on_event_ctx = null,
+                .ctx = undefined,
                 .initialized = false,
                 .started = false,
             };
@@ -532,28 +544,9 @@ pub fn MqttRtxApp(
             self.sub_qos = qos;
         }
 
-        /// Register callback invoked on inbound `PUBLISH` messages.
-        pub fn setSubscribeCallback(
-            self: *Self,
-            cb: ?SubscribeCallbackFn,
-            ctx: ?*anyopaque,
-        ) void {
-            self.on_subscribe = cb;
-            self.on_subscribe_ctx = ctx;
-        }
-
-        /// Register callback invoked on outbound lifecycle events.
-        pub fn setEventCallback(
-            self: *Self,
-            cb: ?MqttClientEventCallbackFn,
-            ctx: ?*anyopaque,
-        ) void {
-            self.on_event = cb;
-            self.on_event_ctx = ctx;
-        }
-
-        /// Initialize pools, queues, mutex, timer, and connection (does not start the thread yet).
-        pub fn init(self: *Self, pool_attr_bits: u32) rtx.osError!void {
+        /// Initialize pools, queues, mutex, timer, connection, subscriptions,
+        /// and typed callback context (does not start the thread yet).
+        pub fn init(self: *Self, config: InitConfig) rtx.osError!void {
             if (self.initialized) return;
 
             self.qosSlots = .{null} ** pool_config.qos_pool_count;
@@ -563,7 +556,7 @@ pub fn MqttRtxApp(
             self.state = .not_connected;
             self.packetIdState = 1;
 
-            try self.pools.init(pool_attr_bits);
+            try self.pools.init(config.pool_attr_bits);
             errdefer self.pools.deinit() catch {};
 
             try self.txQueue.new(0);
@@ -580,10 +573,15 @@ pub fn MqttRtxApp(
 
             self.conn.init() catch return rtx.osError.osError;
             self.reader.bind(&self.conn);
+
+            self.setSubscriptions(config.sub_topics, config.sub_qos);
+            self.ctx = config.ctx;
+
             self.initialized = true;
         }
 
         /// Start the MQTT client RTOS thread (only starts once).
+        /// Requires `init()` to have been called beforehand.
         pub fn start(
             self: *Self,
             uri: *const std.Uri,
@@ -591,9 +589,7 @@ pub fn MqttRtxApp(
             priority: rtx.thread.osThreadPriority,
         ) rtx.osError!void {
             if (self.started) return;
-            if (!self.initialized) {
-                try self.init(0);
-            }
+            if (!self.initialized) return rtx.osError.osErrorResource;
             self.uri = uri.*;
             self.client_id = client_id;
             try self.thread.new(self, 0, priority);
@@ -623,16 +619,12 @@ pub fn MqttRtxApp(
 
         /// Callback invoked when a subscribed `PUBLISH` packet arrives from the broker.
         pub fn process_subscribe(self: *Self, response: publish_response) void {
-            if (self.on_subscribe) |cb| {
-                cb(self.on_subscribe_ctx, response);
-            }
+            on_subscribe(self.ctx, response);
         }
 
         /// Notify the registered lifecycle event callback (called from `mqtt_task`).
         inline fn notifyEvent(self: *Self, event: MqttClientEvent) void {
-            if (self.on_event) |cb| {
-                cb(self.on_event_ctx, event);
-            }
+            on_event(self.ctx, event);
         }
 
         /// Serialize and enqueue an outbound `PUBLISH` message using the static TX and QoS pools.

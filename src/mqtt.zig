@@ -32,11 +32,15 @@ pub const QoS = mqtt_rtx.QoS;
 pub const publish_response = mqtt_rtx.publish_response;
 pub const mqtt_error = mqtt_rtx.mqtt_error;
 pub const MqttPoolConfig = mqtt_rtx.MqttPoolConfig;
+pub const MqttInitConfig = mqtt_rtx.MqttInitConfig;
 pub const MqttPools = mqtt_rtx.MqttPools;
 pub const MqttRtxApp = mqtt_rtx.MqttRtxApp;
 pub const MqttClient = mqtt_rtx.MqttClient;
 pub const MqttClientEvent = mqtt_rtx.MqttClientEvent;
-pub const MqttClientEventCallbackFn = mqtt_rtx.MqttClientEventCallbackFn;
+pub const MqttClientEventCallbackFn = *const fn (
+    ctx: ?*anyopaque,
+    event: MqttClientEvent,
+) void;
 
 pub const fw_update_topic = "zig/fw";
 pub const conf_update_topic = "zig/conf";
@@ -61,8 +65,11 @@ pub const MqttService = struct {
 
     pub const RtxAppType = MqttRtxApp(
         TcpConnectionType,
+        Self,
         "mqtt",
         default_pool_config,
+        process_subscribe,
+        process_event,
     );
 
     rtx_app: RtxAppType = RtxAppType.default(),
@@ -95,12 +102,14 @@ pub const MqttService = struct {
         };
     }
 
-    /// Initialize the underlying MQTT RTX application, subscriptions, and callbacks.
+    /// Initialize the underlying MQTT RTX application, subscriptions, and typed context.
     pub fn init(self: *Self) !void {
-        try self.rtx_app.init(0);
-        self.rtx_app.setSubscriptions(&self.sub_topics, &self.sub_qos);
-        self.rtx_app.setSubscribeCallback(onSubscribeTrampoline, @ptrCast(self));
-        self.rtx_app.setEventCallback(onEventTrampoline, @ptrCast(self));
+        try self.rtx_app.init(.{
+            .pool_attr_bits = 0,
+            .sub_topics = &self.sub_topics,
+            .sub_qos = &self.sub_qos,
+            .ctx = self,
+        });
     }
 
     /// Register an application-level callback for MQTT lifecycle events.
@@ -156,21 +165,11 @@ pub const MqttService = struct {
         _ = board.c.printf("%s", msg.ptr);
     }
 
-    fn onSubscribeTrampoline(ctx: ?*anyopaque, response: publish_response) void {
-        const self: *Self = @ptrCast(@alignCast(ctx orelse return));
-        self.process_subscribe(response);
-    }
-
     /// Handle MQTT lifecycle events inside `MqttService` and forward to any registered listener.
     pub fn process_event(self: *Self, event: MqttClientEvent) void {
         if (self.on_event) |cb| {
             cb(self.on_event_ctx, event);
         }
-    }
-
-    fn onEventTrampoline(ctx: ?*anyopaque, event: MqttClientEvent) void {
-        const self: *Self = @ptrCast(@alignCast(ctx orelse return));
-        self.process_event(event);
     }
 
     pub fn deinit(self: *Self) !void {
