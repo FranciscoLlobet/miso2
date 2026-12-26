@@ -65,6 +65,7 @@ pub fn build(b: *std.Build) void {
             "-O2",
             "-ffunction-sections",
             "-fdata-sections",
+            "-fno-sanitize=undefined",
         },
     });
 

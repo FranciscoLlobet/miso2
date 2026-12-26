@@ -446,7 +446,7 @@ pub fn MqttRtxApp(
         };
 
         pub const tx_queue_depth: usize = pool_config.control_pool_count + pool_config.tx_pool_count;
-        pub const default_stack_size: usize = 4096;
+        pub const default_stack_size: usize = 8192;
 
         pub const TxQueueType = rtx.StaticMessageQueue(TxQueueItem, tx_queue_depth, name ++ "_txq");
         pub const PingQueueType = rtx.StaticMessageQueue(u32, 1, name ++ "_pingq");
