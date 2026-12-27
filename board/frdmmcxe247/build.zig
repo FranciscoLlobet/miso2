@@ -86,8 +86,8 @@ pub fn build(b: *std.Build) void {
     // CMSIS-RTOS2 headers (cmsis_os2.h) and core headers (__get_IPSR) are needed
     // by lwip/src/sys_arch.c which uses CMSIS-RTOS2 API.
     const lwip_config_path = b.path("lwip_config");
-    const cmsis_core_inc   = cmsis_6.artifact("CMSIS_6").getEmittedIncludeTree().path(b, "cmsis_6/core/include");
-    const cmsis_rtos2_inc  = cmsis_6.artifact("CMSIS_6").getEmittedIncludeTree().path(b, "cmsis_6/rtos2/include");
+    const cmsis_core_inc = cmsis_6.artifact("CMSIS_6").getEmittedIncludeTree().path(b, "cmsis_6/core/include");
+    const cmsis_rtos2_inc = cmsis_6.artifact("CMSIS_6").getEmittedIncludeTree().path(b, "cmsis_6/rtos2/include");
     lwip_lib.root_module.addIncludePath(lwip_config_path);
     lwip_lib.root_module.addIncludePath(cmsis_rtos2_inc);
     lwip_lib.root_module.addIncludePath(cmsis_core_inc);

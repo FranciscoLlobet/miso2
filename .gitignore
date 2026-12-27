@@ -63,3 +63,7 @@ arm-toolchain
 
 *.bak
 external/picolibc/include
+.doit.db*
+__pycache__/
+*.py[cod]
+
