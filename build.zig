@@ -114,6 +114,18 @@ pub fn build(b: *std.Build) void {
 
     b.getInstallStep().dependOn(&b.addInstallBinFile(hex.getOutput(), "miso2.hex").step);
 
+    const docs_obj = b.addObject(.{
+        .name = "miso2",
+        .root_module = exe.root_module,
+    });
+    const install_docs = b.addInstallDirectory(.{
+        .source_dir = docs_obj.getEmittedDocs(),
+        .install_dir = .prefix,
+        .install_subdir = "docs",
+    });
+    const docs_step = b.step("docs", "Generate HTML documentation from Zig source");
+    docs_step.dependOn(&install_docs.step);
+
     // This creates a top level step. Top level steps have a name and can be
     // invoked by name when running `zig build` (e.g. `zig build run`).
     // This will evaluate the `run` step rather than the default step.

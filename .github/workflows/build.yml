@@ -33,14 +33,36 @@ jobs:
       run : |
         sudo apt-get install -y gcc-arm-none-eabi clang-format
 
-    - name: Compile picolibc
-      run: ./scripts/build-picolibc.sh
+    - name: Format check
+      run: uv run inv fmt --check
 
-    - name: Compile project
-      run: uv run python-zig build
+    - name: Debug build
+      run: uv run inv debug-build
+
+    - name: Release build (ReleaseSafe)
+      run: uv run inv release-build
+
+    - name: Generate Zig documentation
+      run: uv run inv docs
+
+    - name: Generate KPIs
+      run: uv run inv kpi --no-build
 
     - name: Verify build outputs
       shell: bash
       run: |
         test -f zig-out/bin/miso2.elf
         test -f zig-out/bin/miso2.hex
+        test -f zig-out/release/bin/miso2.elf
+        test -f zig-out/release/bin/miso2.hex
+        test -f zig-out/docs/index.html
+        test -f zig-out/kpi/kpi.json
+        test -f zig-out/kpi/kpi.md
+
+    - name: Upload KPI & Docs artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: miso2-reports
+        path: |
+          zig-out/kpi/
+          zig-out/docs/

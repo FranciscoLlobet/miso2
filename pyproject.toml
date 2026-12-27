@@ -9,6 +9,8 @@ dependencies = [
     "invoke>=3.0.3",
     "meson>=1.11.1",
     "ninja>=1.13.0",
+    "pyelftools>=0.33",
+    "pygount>=3.2.0",
     "pyyaml>=6.0.3",
     "ziglang==0.16.0",
 ]
