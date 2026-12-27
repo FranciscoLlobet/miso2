@@ -106,7 +106,7 @@ void BOARD_InitBootClocks(void);
 #define BOARD_BOOTCLOCKRUN_PCC_FTM5_CLK               0UL            /* Clock consumers of PCC.PCC_FTM5_CLK output : FTM5 */
 #define BOARD_BOOTCLOCKRUN_PCC_FTM6_CLK               0UL            /* Clock consumers of PCC.PCC_FTM6_CLK output : FTM6 */
 #define BOARD_BOOTCLOCKRUN_PCC_FTM7_CLK               0UL            /* Clock consumers of PCC.PCC_FTM7_CLK output : FTM7 */
-#define BOARD_BOOTCLOCKRUN_PCC_LPI2C0_CLK             0UL            /* Clock consumers of PCC.PCC_LPI2C0_CLK output : LPI2C0 */
+#define BOARD_BOOTCLOCKRUN_PCC_LPI2C0_CLK             48000000UL     /* Clock consumers of PCC.PCC_LPI2C0_CLK output : LPI2C0 */
 #define BOARD_BOOTCLOCKRUN_PCC_LPI2C1_CLK             0UL            /* Clock consumers of PCC.PCC_LPI2C1_CLK output : LPI2C1 */
 #define BOARD_BOOTCLOCKRUN_PCC_LPIT0_CLK              0UL            /* Clock consumers of PCC.PCC_LPIT0_CLK output : LPIT0 */
 #define BOARD_BOOTCLOCKRUN_PCC_LPSPI0_CLK             0UL            /* Clock consumers of PCC.PCC_LPSPI0_CLK output : LPSPI0 */
