@@ -10,6 +10,7 @@ pub const ethernet = @import("ethernet.zig");
 pub const rtc = @import("rtc.zig");
 pub const lpi2c = @import("lpi2c.zig");
 pub const accel = @import("accel.zig");
+pub const mag = @import("mag.zig");
 
 pub fn initPreKernel() void {
     // BOARD init from MEX file
@@ -56,6 +57,7 @@ pub fn initialize() void {
     lpi2c0.initialize() catch unreachable;
     lpi2c0.enable() catch unreachable;
     accelerometer.initialize() catch {};
+    magnetometer.initialize() catch {};
 
     system_rtc.start();
 
@@ -110,6 +112,12 @@ pub var accelerometer = accel.Fxls8974(
     @TypeOf(lpi2c0),
     &lpi2c0,
     .ADDR_0x18,
+).default();
+
+pub var magnetometer = mag.Nmh1000(
+    @TypeOf(lpi2c0),
+    &lpi2c0,
+    .ADDR_0x60,
 ).default();
 
 pub var led_red = led.Led(
