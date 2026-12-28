@@ -96,7 +96,7 @@ pub fn Button(
                 .seq_cst,
             );
 
-            rtx.kernel.Hacks.osKernelTimer(@This()).send(
+            rtx.kernel.Hacks.OsKernelTimer(@This()).send(
                 timerJob,
                 self,
             ) catch unreachable;

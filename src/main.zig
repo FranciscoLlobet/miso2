@@ -45,6 +45,12 @@ const mainRunType = struct {
         ntp_trigger,
     ),
 
+    sensorTimer: rtx.StaticTimer(
+        @This(),
+        "SensorTimer1",
+        sensor_timer_trigger,
+    ),
+
     mainState: struct {
         dhcp_up: bool,
         ntp_acquired: bool,
@@ -66,10 +72,16 @@ const mainRunType = struct {
         mqtt_disconnected = 1 << 7,
         mqtt_error = 1 << 8,
         mqtt_ping = 1 << 9,
+        accel_int1 = 1 << 10,
+        accel_int2 = 1 << 11,
     };
 
     pub fn ntp_trigger(self: *@This()) void {
         _ = self.thread.flagsSet(@intFromEnum(mainEvents.trigger_ntp)) catch {};
+    }
+
+    pub fn sensor_timer_trigger(self: *@This()) void {
+        _ = self;
     }
 
     pub fn new(self: *@This()) rtx.osError!void {
@@ -129,6 +141,67 @@ const mainRunType = struct {
         _ = thread.flagsSet(@intFromEnum(flag)) catch {};
     }
 
+    fn accel_int_cb(id: board.GpioId, val: bool) void {
+        if (!val) return;
+
+        const flag: mainEvents = switch (id) {
+            .accel_int1 => .accel_int1,
+            .accel_int2 => .accel_int2,
+        };
+
+        _ = main_task.thread.flagsSet(@intFromEnum(flag)) catch {};
+    }
+
+    /// One-shot DRDY interrupt self-test for INT1 or INT2 (no board movement required).
+    fn accelInterruptSelfTest(self: *@This(), comptime pin: board.accel.IntPin) !board.accel.AccelData {
+        const gpio_pin = switch (pin) {
+            .int1 => &board.gpio_accel_int1,
+            .int2 => &board.gpio_accel_int2,
+        };
+        const event_flag: u32 = @intFromEnum(switch (pin) {
+            .int1 => mainEvents.accel_int1,
+            .int2 => mainEvents.accel_int2,
+        });
+
+        try board.accelerometer.enterStandby();
+        _ = try board.accelerometer.readIntStatus();
+        try board.accelerometer.configureInterrupts(
+            .{
+                .int_pol = .active_high,
+                .int_pp_od = .push_pull,
+                .drdy_pul = false,
+            },
+            .{ .drdy_int2 = pin },
+            .{
+                .boot_dis = true,
+                .drdy_en = true,
+            },
+        );
+
+        _ = self.thread.flagsClear(event_flag) catch {};
+        gpio_pin.setCallback(accel_int_cb);
+        defer {
+            gpio_pin.setCallback(null);
+            board.accelerometer.enterStandby() catch {};
+            board.accelerometer.disableInterrupts() catch {};
+            _ = self.thread.flagsClear(event_flag) catch {};
+        }
+
+        try board.accelerometer.enterActive(.g2, .hz_50);
+
+        const flags = try self.thread.flagsWait(event_flag, .osFlagsWaitAny, 100);
+        if (flags == null) {
+            return error.AccelIntTimeout;
+        }
+
+        const status = try board.accelerometer.readIntStatus();
+        if (!status.src_drdy) {
+            return error.UnexpectedIntStatus;
+        }
+
+        return try board.accelerometer.readAccel();
+    }
+
     /// Main task loop runner
     fn runner(self: ?*@This()) void {
         self.?.ntpSyncTime = 0;
@@ -141,6 +214,26 @@ const mainRunType = struct {
         };
 
         board.lpuart2.write("MISO2 starting\r\n") catch {};
+
+        // Test again the Who am I registers
+        board.accelerometer.whoAmI() catch unreachable;
+
+        board.magnetometer.whoAmI() catch unreachable;
+
+        // Accelerometer INT1 / INT2 DRDY self-test
+        if (self.?.accelInterruptSelfTest(.int1)) |sample| {
+            const mg = sample.toMilliG(.g2);
+            _ = board.c.printf("ACCEL INT1 self-test PASS (mg: x=%d y=%d z=%d)\r\n", mg.x, mg.y, mg.z);
+        } else |err| {
+            _ = board.c.printf("ACCEL INT1 self-test FAIL: %s\r\n", @errorName(err).ptr);
+        }
+
+        if (self.?.accelInterruptSelfTest(.int2)) |sample| {
+            const mg = sample.toMilliG(.g2);
+            _ = board.c.printf("ACCEL INT2 self-test PASS (mg: x=%d y=%d z=%d)\r\n", mg.x, mg.y, mg.z);
+        } else |err| {
+            _ = board.c.printf("ACCEL INT2 self-test FAIL: %s\r\n", @errorName(err).ptr);
+        }
 
         // ---------------------------------------------------------------
 
@@ -198,6 +291,9 @@ const mainRunType = struct {
 
         //var state: u32 = 0;
         //_ = state;
+
+        // Clear all flags
+        //self.?.thread.flagsClear(rtx.core.osFlagsValidAll);
 
         while (true) {
 
@@ -376,9 +472,11 @@ var kernel = rtx.Kernel(
 ).default();
 
 export fn zmain() noreturn {
+    // Board and Kernel init
     board.initPreKernel();
     kernel.initialize() catch unreachable;
     board.initialize();
+
     main_task.new() catch unreachable;
     jobQueue.initialize() catch unreachable;
     kernel.start() catch unreachable;

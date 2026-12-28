@@ -287,7 +287,7 @@ pub fn StaticThread(
             return thread.feedWatchdog(ticks);
         }
 
-        pub fn flagsClear(_: *const @This(), flags: u32) osError!void {
+        pub fn flagsClear(_: *const @This(), flags: u32) osError!u32 {
             return thread.flagsClear(flags);
         }
 

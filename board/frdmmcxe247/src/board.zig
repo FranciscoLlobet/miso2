@@ -12,6 +12,8 @@ pub const lpi2c = @import("lpi2c.zig");
 pub const accel = @import("accel.zig");
 pub const mag = @import("mag.zig");
 
+pub const gpio = @import("gpio.zig");
+
 pub fn initPreKernel() void {
     // BOARD init from MEX file
     c.BOARD_InitBootPins();
@@ -69,19 +71,39 @@ export fn LPUART2_IRQHandler() callconv(.c) void {
 }
 
 export fn PORTA_IRQHandler() callconv(.c) void {
-    const isr_flags = c.GPIO_PortGetInterruptFlags(c.BOARD_INITBUTTONSPINS_SW2_GPIO);
+    const isr_flags = c.GPIO_PortGetInterruptFlags(c.GPIOA);
 
     button_sw2.handleIsr();
 
-    c.GPIO_PortClearInterruptFlags(c.BOARD_INITBUTTONSPINS_SW2_GPIO, isr_flags);
+    c.GPIO_PortClearInterruptFlags(c.GPIOA, isr_flags);
 }
 
 export fn PORTC_IRQHandler() callconv(.c) void {
-    const isr_flags = c.GPIO_PortGetInterruptFlags(c.BOARD_INITBUTTONSPINS_SW3_GPIO);
+    const isr_flags = c.GPIO_PortGetInterruptFlags(c.GPIOC);
 
     button_sw3.handleIsr();
 
-    c.GPIO_PortClearInterruptFlags(c.BOARD_INITBUTTONSPINS_SW3_GPIO, isr_flags);
+    c.GPIO_PortClearInterruptFlags(c.GPIOC, isr_flags);
+}
+
+export fn PORTD_IRQHandler() callconv(.c) void {
+    const isr_flags = c.GPIO_PortGetInterruptFlags(c.GPIOD);
+
+    c.GPIO_PortClearInterruptFlags(c.GPIOD, isr_flags);
+}
+
+export fn PORTE_IRQHandler() callconv(.c) void {
+    const isr_flags = c.GPIO_PortGetInterruptFlags(c.GPIOE);
+
+    c.GPIO_PortClearInterruptFlags(c.GPIOE, isr_flags);
+
+    if ((isr_flags & c.BOARD_INITACCELPINS_ACCEL_INT1_GPIO_PIN_MASK) != 0) {
+        gpio_accel_int1.handleIsr();
+    }
+
+    if ((isr_flags & c.BOARD_INITACCELPINS_ACCEL_INT2_GPIO_PIN_MASK) != 0) {
+        gpio_accel_int2.handleIsr();
+    }
 }
 
 export fn RTC_Seconds_IRQHandler() callconv(.c) void {
@@ -92,17 +114,18 @@ export fn RTC_IRQHandler() callconv(.c) void {
     while (true) {}
 }
 
-//export fn LPI2C0_Master_IRQHandler() callconv(.c) void {
-//    //
-//}
+pub const GpioId = enum(u32) {
+    accel_int1,
+    accel_int2,
+};
 
-pub var lpuart2 = uart.uart_if(
+pub var lpuart2 = uart.UartIf(
     "LPUART2",
     c.LPUART2_PERIPHERAL,
     null,
 ).default();
 
-pub var lpi2c0 = lpi2c.lpi2c_if(
+pub var lpi2c0 = lpi2c.Lpi2cIf(
     "LPI2C0",
     c.LPI2C0_PERIPHERAL,
     &c.LPI2C0_masterConfig,
@@ -118,6 +141,22 @@ pub var magnetometer = mag.Nmh1000(
     @TypeOf(lpi2c0),
     &lpi2c0,
     .ADDR_0x60,
+).default();
+
+pub var gpio_accel_int1 = gpio.Gpio(
+    GpioId,
+    .accel_int1,
+    c.BOARD_INITACCELPINS_ACCEL_INT1_GPIO,
+    c.BOARD_INITACCELPINS_ACCEL_INT1_PIN,
+    true,
+).default();
+
+pub var gpio_accel_int2 = gpio.Gpio(
+    GpioId,
+    .accel_int2,
+    c.BOARD_INITACCELPINS_ACCEL_INT2_GPIO,
+    c.BOARD_INITACCELPINS_ACCEL_INT2_PIN,
+    true,
 ).default();
 
 pub var led_red = led.Led(

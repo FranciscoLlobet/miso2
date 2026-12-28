@@ -65,6 +65,73 @@ pub const AccelData = struct {
     }
 };
 
+/// FXLS8974CF INT_STATUS (0x00) real-time event flags.
+pub const IntStatus = packed struct(u8) {
+    _reserved0: u1 = 0,
+    src_buf: bool = false,
+    src_sdcd_ot: bool = false,
+    src_sdcd_wt: bool = false,
+    src_orient: bool = false,
+    src_aslp: bool = false,
+    src_boot: bool = false,
+    src_drdy: bool = false,
+};
+
+/// Interrupt pin polarity selection in SENS_CONFIG4.INT_POL (bit 0).
+pub const IntPolarity = enum(u1) {
+    active_low = 0,
+    active_high = 1,
+};
+
+/// Interrupt pin driver selection in SENS_CONFIG4.INT_PP_OD (bit 1).
+pub const IntDriver = enum(u1) {
+    push_pull = 0,
+    open_drain = 1,
+};
+
+/// FXLS8974CF SENS_CONFIG4 (0x18).
+pub const SensConfig4 = packed struct(u8) {
+    int_pol: IntPolarity = .active_low,
+    int_pp_od: IntDriver = .push_pull,
+    int2_func: bool = false,
+    drdy_pul: bool = false,
+    wake_orient: bool = false,
+    wake_sdcd_ot: bool = false,
+    wake_sdcd_wt: bool = false,
+    ext_trig_m: bool = false,
+};
+
+/// FXLS8974CF INT_EN (0x20).
+/// Note: `boot_dis` uses inverted logic per datasheet (`true` disables the boot interrupt).
+pub const IntEn = packed struct(u8) {
+    wake_out_en: bool = false,
+    buf_en: bool = false,
+    sdcd_ot_en: bool = false,
+    sdcd_wt_en: bool = false,
+    orient_en: bool = false,
+    aslp_en: bool = false,
+    boot_dis: bool = false,
+    drdy_en: bool = false,
+};
+
+/// Interrupt output pin routing selection for INT_PIN_SEL (0x21).
+pub const IntPin = enum(u1) {
+    int1 = 0,
+    int2 = 1,
+};
+
+/// FXLS8974CF INT_PIN_SEL (0x21): routes each enabled interrupt source to INT1 or INT2.
+pub const IntPinSel = packed struct(u8) {
+    wk_out_int2: IntPin = .int1,
+    buf_int2: IntPin = .int1,
+    sdcd_ot_int2: IntPin = .int1,
+    sdcd_wt_int2: IntPin = .int1,
+    orient_int2: IntPin = .int1,
+    aslp_int2: IntPin = .int1,
+    boot_int2: IntPin = .int1,
+    drdy_int2: IntPin = .int1,
+};
+
 pub const Reg = enum(u8) {
     int_status = 0x00,
     temp_out = 0x01,
@@ -77,6 +144,8 @@ pub const Reg = enum(u8) {
     sens_config3 = 0x17,
     sens_config4 = 0x18,
     sens_config5 = 0x19,
+    int_en = 0x20,
+    int_pin_sel = 0x21,
 };
 
 pub const Addr = enum(u16) {
@@ -195,6 +264,31 @@ pub fn Fxls8974(
             try self.writeReg(.sens_config5, cfg5 | sens_config5_hibernate_en_mask);
         }
 
+        /// Read INT_STATUS (0x00) real-time event flags.
+        pub fn readIntStatus(self: *const @This()) AccelError!IntStatus {
+            return @bitCast(try self.readReg(.int_status));
+        }
+
+        /// Configure SENS_CONFIG4 (0x18), INT_PIN_SEL (0x21), and INT_EN (0x20).
+        /// Call while the accelerometer is in Standby mode.
+        pub fn configureInterrupts(
+            self: *const @This(),
+            cfg4: SensConfig4,
+            pin_sel: IntPinSel,
+            enable: IntEn,
+        ) AccelError!void {
+            try self.writeReg(.sens_config4, @bitCast(cfg4));
+            try self.writeReg(.int_pin_sel, @bitCast(pin_sel));
+            try self.writeReg(.int_en, @bitCast(enable));
+        }
+
+        /// Disable all interrupt outputs in INT_EN (0x20), including BOOT_DIS.
+        /// Call while the accelerometer is in Standby mode.
+        pub fn disableInterrupts(self: *const @This()) AccelError!void {
+            const disabled: IntEn = .{ .boot_dis = true };
+            try self.writeReg(.int_en, @bitCast(disabled));
+        }
+
         /// Burst-read 6 bytes starting at OUT_X_LSB (0x04) and decode XYZ counts.
         pub fn readAccel(self: *const @This()) AccelError!AccelData {
             var buf: [6]u8 = .{0} ** 6;
@@ -223,4 +317,30 @@ pub fn Fxls8974(
             self.initialized = true;
         }
     };
+}
+
+test "FXLS8974CF interrupt register bit layouts" {
+    const status: IntStatus = @bitCast(@as(u8, 0xC0)); // SRC_DRDY | SRC_BOOT
+    try std.testing.expect(status.src_drdy);
+    try std.testing.expect(status.src_boot);
+    try std.testing.expect(!status.src_orient);
+
+    const cfg4: SensConfig4 = .{
+        .int_pol = .active_high,
+        .int_pp_od = .push_pull,
+        .drdy_pul = false,
+    };
+    try std.testing.expectEqual(@as(u8, 0x01), @as(u8, @bitCast(cfg4)));
+
+    const int_en: IntEn = .{
+        .boot_dis = true,
+        .drdy_en = true,
+    };
+    try std.testing.expectEqual(@as(u8, 0xC0), @as(u8, @bitCast(int_en)));
+
+    const pin_sel_int1: IntPinSel = .{ .drdy_int2 = .int1 };
+    try std.testing.expectEqual(@as(u8, 0x00), @as(u8, @bitCast(pin_sel_int1)));
+
+    const pin_sel_int2: IntPinSel = .{ .drdy_int2 = .int2 };
+    try std.testing.expectEqual(@as(u8, 0x80), @as(u8, @bitCast(pin_sel_int2)));
 }

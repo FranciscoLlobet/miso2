@@ -88,9 +88,33 @@ pub fn Kernel(
 /// Access to RTX internals not exposed by the public CMSIS-RTOS2 API.
 /// Implemented outside of the Kernel object
 pub const Hacks = struct {
-    pub fn osKernelTimer(T: type) type {
+    /// Enqueue a callback directly onto the RTX kernel timer thread message queue.
+    /// Must only be called after `osKernelStart()`, when `osRtxInfo.timer.mq` has been created.
+    ///
+    /// Pass a concrete type `T` for a non-null `*T` argument, or a nullable pointer /
+    /// optional type (`?*T`, `?*anyopaque`, `?T`) to allow `null`.
+    pub fn OsKernelTimer(comptime T: type) type {
+        const ArgType = switch (@typeInfo(T)) {
+            .pointer => |p| blk: {
+                if (p.size != .one) @compileError("OsKernelTimer requires a single-item pointer");
+                break :blk T;
+            },
+            .optional => |opt| switch (@typeInfo(opt.child)) {
+                .pointer => |p| blk: {
+                    if (p.size != .one) @compileError("OsKernelTimer requires a single-item pointer");
+                    break :blk T;
+                },
+                else => ?*opt.child,
+            },
+            else => *T,
+        };
+
         return struct {
-            pub fn send(func: *const fn (arg: *T) callconv(.c) void, arg: *T) osError!void {
+            pub fn send(func: *const fn (arg: ArgType) callconv(.c) void, arg: ArgType) osError!void {
+                if (c.osRtxInfo.timer.mq == null) {
+                    return osError.osErrorResource;
+                }
+
                 const finfo: c.osRtxTimerFinfo_t = .{
                     .func = @ptrCast(func),
                     .arg = @ptrCast(arg),

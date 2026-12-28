@@ -34,7 +34,7 @@ inline fn error_map(ret: c.status_t) Lpi2cError!void {
     };
 }
 
-pub fn lpi2c_if(
+pub fn Lpi2cIf(
     comptime name: []const u8,
     comptime lpi2c_instance: [*c]c.LPI2C_Type,
     comptime lpi2c_master_config: [*c]const c.lpi2c_master_config_t,

@@ -19,7 +19,7 @@ const UART_LPUART_TX_IDLE: c.status_t = @intCast(c.kStatus_LPUART_TxIdle);
 
 const error_handler_fn = *fn (err: mcux_sdk_error_map) void;
 
-pub fn uart_if(
+pub fn UartIf(
     comptime name: []const u8,
     comptime lpuart_instance: [*c]c.LPUART_Type,
     comptime error_handler: ?error_handler_fn,
