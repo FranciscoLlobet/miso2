@@ -180,6 +180,7 @@ outputs:
 - {id: LPO_CLK.outFreq, value: 128 kHz}
 - {id: LPO_clock.outFreq, value: 128 kHz}
 - {id: PCC.PCC_FLEXIO_CLK.outFreq, value: 8 MHz}
+- {id: PCC.PCC_LPI2C0_CLK.outFreq, value: 48 MHz}
 - {id: PCC.PCC_LPUART2_CLK.outFreq, value: 8 MHz}
 - {id: Prediv_system_clock.outFreq, value: 48 MHz}
 - {id: RMIICLK.outFreq, value: 8 MHz}
@@ -193,6 +194,7 @@ outputs:
 settings:
 - {id: PCC.PCC_ENET_SEL.sel, value: SCG.FIRCDIV1_CLK}
 - {id: PCC.PCC_FLEXIO_SEL.sel, value: SCG.SIRCDIV2_CLK}
+- {id: PCC.PCC_LPI2C0_SEL.sel, value: SCG.FIRCDIV2_CLK}
 - {id: PCC.PCC_LPUART2_SEL.sel, value: SCG.SIRCDIV2_CLK}
 - {id: SCG.DIVBUS.scale, value: '1', locked: true}
 - {id: SCG.DIVCORE.scale, value: '1', locked: true}
@@ -317,6 +319,10 @@ void BOARD_BootClockRUN_InitClockModule(clock_module_t module)
             /* Enable SOSCDIV1_CLK as ENET RMII clock in Internal loopback mode. */
             CLOCK_CONFIG_SetRmiiClock();
             break;
+        case kClockModule_PCC_LPI2C0:
+            /* Set PCC LPI2C0 selection */
+            CLOCK_SetIpSrc(kCLOCK_Lpi2c0, kCLOCK_IpSrcFircAsync);
+            break;
         case kClockModule_PCC_LPUART2:
             /* Set PCC LPUART2 selection */
             CLOCK_SetIpSrc(kCLOCK_Lpuart2, kCLOCK_IpSrcSircAsync);
@@ -343,6 +349,7 @@ void BOARD_BootClockRUN(void)
     BOARD_BootClockRUN_InitClockModule(kClockModule_TRACEClkOut);
     BOARD_BootClockRUN_InitClockModule(kClockModule_RMIIClkOut);
     BOARD_BootClockRUN_InitClockModule(kClockModule_PCC_FlexIO);
+    BOARD_BootClockRUN_InitClockModule(kClockModule_PCC_LPI2C0);
     BOARD_BootClockRUN_InitClockModule(kClockModule_PCC_LPUART2);
     BOARD_BootClockRUN_InitClockModule(kClockModule_LPO);
     /* Set SystemCoreClock variable. */

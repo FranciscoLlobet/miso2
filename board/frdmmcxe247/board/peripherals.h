@@ -21,6 +21,7 @@
 #include "fsl_clock.h"
 #include "fsl_gpio.h"
 #include "fsl_rtc.h"
+#include "fsl_lpi2c.h"
 
 #if defined(__cplusplus)
 extern "C" {
@@ -68,6 +69,17 @@ extern "C" {
 #define RTC_SECONDS_IRQ_PRIORITY 5
 /* RTC interrupt handler identifier. */
 #define RTC_SECONDS_IRQHANDLER RTC_Seconds_IRQHandler
+/* BOARD_InitPeripherals defines for LPI2C0 */
+/* Definition of peripheral ID */
+#define LPI2C0_PERIPHERAL LPI2C0
+/* Definition of clock source */
+#define LPI2C0_CLOCK_FREQ CLOCK_GetIpFreq(kCLOCK_Lpi2c0)
+/* Definition of follower address */
+#define LPI2C0_MASTER_SLAVE_ADDRESS 0
+/* LPI2C0 interrupt vector ID (number). */
+#define LPI2C0_IRQN LPI2C0_Master_IRQn
+/* LPI2C0 interrupt handler identifier. */
+#define LPI2C0_IRQHANDLER LPI2C0_Master_IRQHandler
 
 /***********************************************************************************************************************
  * Global variables
@@ -75,6 +87,7 @@ extern "C" {
 extern const lpuart_config_t LPUART2_config;
 /* RTC configuration */
 extern const rtc_config_t RTC_config;
+extern const lpi2c_master_config_t LPI2C0_masterConfig;
 
 /***********************************************************************************************************************
  * Initialization functions

@@ -8,13 +8,17 @@ const stdio = @import("stdio.zig");
 pub const ethernet = @import("ethernet.zig");
 
 pub const rtc = @import("rtc.zig");
+pub const lpi2c = @import("lpi2c.zig");
+pub const accel = @import("accel.zig");
 
 pub fn initPreKernel() void {
+    // BOARD init from MEX file
     c.BOARD_InitBootPins();
     c.BOARD_InitBootClocks();
     c.BOARD_InitBootPeripherals();
     c.BOARD_InitLEDsPins();
     c.BOARD_InitBUTTONsPins();
+    c.BOARD_InitACCELPins();
 
     // Disable the System MPU so the ENET DMA bus master can access SRAM.
     // By default the SYSMPU restricts non-CPU bus masters (including ENET DMA),
@@ -49,6 +53,10 @@ pub fn initialize() void {
 
     ethernet.mdio.init();
 
+    lpi2c0.initialize() catch unreachable;
+    lpi2c0.enable() catch unreachable;
+    accelerometer.initialize() catch {};
+
     system_rtc.start();
 
     runtime.hwJobQueue.initialize() catch unreachable;
@@ -82,10 +90,26 @@ export fn RTC_IRQHandler() callconv(.c) void {
     while (true) {}
 }
 
+//export fn LPI2C0_Master_IRQHandler() callconv(.c) void {
+//    //
+//}
+
 pub var lpuart2 = uart.uart_if(
     "LPUART2",
     c.LPUART2_PERIPHERAL,
     null,
+).default();
+
+pub var lpi2c0 = lpi2c.lpi2c_if(
+    "LPI2C0",
+    c.LPI2C0_PERIPHERAL,
+    &c.LPI2C0_masterConfig,
+).default();
+
+pub var accelerometer = accel.Fxls8974(
+    @TypeOf(lpi2c0),
+    &lpi2c0,
+    .ADDR_0x18,
 ).default();
 
 pub var led_red = led.Led(
