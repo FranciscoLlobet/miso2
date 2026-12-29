@@ -315,6 +315,9 @@ BOARD_InitACCELPins:
     pull_select: up, pull_enable: enable, passive_filter: disable, digital_filter: disable}
   - {pin_num: '104', peripheral: LPI2C0, signal: SCL, pin_signal: PTA3/FTM3_CH1/LPI2C0_SCL/EWM_IN/FXIO_D5/LPUART0_TX/ADC1_SE1, identifier: '', drive_strength: low,
     pull_select: up, pull_enable: enable, passive_filter: disable, digital_filter: disable}
+  - {pin_num: '20', peripheral: GPIOE, signal: 'GPIO, 14', pin_signal: PTE14/FTM0_FLT1/FTM2_FLT1, direction: INPUT, gpio_interrupt: kPORT_InterruptEitherEdge, digital_filter: enable}
+  - {pin_num: '5', peripheral: GPIOE, signal: 'GPIO, 11', pin_signal: PTE11/LPSPI2_PCS0/LPTMR0_ALT1/FTM2_CH5/FXIO_D5/TRGMUX_OUT5, direction: INPUT, gpio_interrupt: kPORT_InterruptEitherEdge,
+    digital_filter: enable}
  * BE CAREFUL MODIFYING THIS COMMENT - IT IS YAML SETTINGS FOR TOOLS ***********
  */
 /* clang-format on */
@@ -329,6 +332,22 @@ void BOARD_InitACCELPins(void)
 {
     /* Clock Gate Control: Clock enabled. The current clock selection and divider options are locked and cannot be modified. */
     CLOCK_EnableClock(kCLOCK_PortA);
+    /* Clock Gate Control: Clock enabled. The current clock selection and divider options are locked and cannot be modified. */
+    CLOCK_EnableClock(kCLOCK_PortE);
+
+    gpio_pin_config_t ACCEL_INT2_config = {
+        .pinDirection = kGPIO_DigitalInput,
+        .outputLogic = 0U
+    };
+    /* Initialize GPIO functionality on pin PTE11 (pin 5)  */
+    GPIO_PinInit(BOARD_INITACCELPINS_ACCEL_INT2_GPIO, BOARD_INITACCELPINS_ACCEL_INT2_PIN, &ACCEL_INT2_config);
+
+    gpio_pin_config_t ACCEL_INT1_config = {
+        .pinDirection = kGPIO_DigitalInput,
+        .outputLogic = 0U
+    };
+    /* Initialize GPIO functionality on pin PTE14 (pin 20)  */
+    GPIO_PinInit(BOARD_INITACCELPINS_ACCEL_INT1_GPIO, BOARD_INITACCELPINS_ACCEL_INT1_PIN, &ACCEL_INT1_config);
     /* Configure digital filter */
     PORT_EnablePinsDigitalFilter(
         /* Digital filter is configured on port A */
@@ -365,6 +384,28 @@ void BOARD_InitACCELPins(void)
                                                     kPORT_UnlockRegister};
     /* PORTA3 (pin 104) is configured as LPI2C0_SCL */
     PORT_SetPinConfig(PORTA, 3U, &porta3_pin104_config);
+    /* Configure digital filter */
+    PORT_EnablePinsDigitalFilter(
+        /* Digital filter is configured on port E */
+        PORTE,
+        /* Digital filter is configured for PORTE0 */
+          PORT_DFER_DFE_11_MASK
+            /* Digital filter is configured for PORTE1 */
+            | PORT_DFER_DFE_14_MASK,
+        /* Enable digital filter */
+        true);
+
+    /* PORTE11 (pin 5) is configured as PTE11 */
+    PORT_SetPinMux(BOARD_INITACCELPINS_ACCEL_INT2_PORT, BOARD_INITACCELPINS_ACCEL_INT2_PIN, kPORT_MuxAsGpio);
+
+    /* Interrupt configuration on PORTE11 (pin 5): Interrupt on either edge */
+    PORT_SetPinInterruptConfig(BOARD_INITACCELPINS_ACCEL_INT2_PORT, BOARD_INITACCELPINS_ACCEL_INT2_PIN, kPORT_InterruptEitherEdge);
+
+    /* PORTE14 (pin 20) is configured as PTE14 */
+    PORT_SetPinMux(BOARD_INITACCELPINS_ACCEL_INT1_PORT, BOARD_INITACCELPINS_ACCEL_INT1_PIN, kPORT_MuxAsGpio);
+
+    /* Interrupt configuration on PORTE14 (pin 20): Interrupt on either edge */
+    PORT_SetPinInterruptConfig(BOARD_INITACCELPINS_ACCEL_INT1_PORT, BOARD_INITACCELPINS_ACCEL_INT1_PIN, kPORT_InterruptEitherEdge);
 }
 
 /* clang-format off */

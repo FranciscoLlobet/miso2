@@ -162,8 +162,36 @@ void BOARD_InitBUTTONsPins(void);
  */
 void BOARD_InitI2CPins(void);
 
-#define PORT_DFER_DFE_2_MASK 0x04u /*!<@brief Digital Filter Enable Mask for item 2. */
-#define PORT_DFER_DFE_3_MASK 0x08u /*!<@brief Digital Filter Enable Mask for item 3. */
+#define PORT_DFER_DFE_11_MASK 0x0800u /*!<@brief Digital Filter Enable Mask for item 11. */
+#define PORT_DFER_DFE_14_MASK 0x4000u /*!<@brief Digital Filter Enable Mask for item 14. */
+#define PORT_DFER_DFE_2_MASK 0x04u    /*!<@brief Digital Filter Enable Mask for item 2. */
+#define PORT_DFER_DFE_3_MASK 0x08u    /*!<@brief Digital Filter Enable Mask for item 3. */
+
+/*! @name PORTE14 (number 20), PTE14/J9[3]
+  @{ */
+
+/* Symbols to be used with GPIO driver */
+#define BOARD_INITACCELPINS_ACCEL_INT1_GPIO GPIOE                /*!<@brief GPIO peripheral base pointer */
+#define BOARD_INITACCELPINS_ACCEL_INT1_GPIO_PIN_MASK (1U << 14U) /*!<@brief GPIO pin mask */
+
+/* Symbols to be used with PORT driver */
+#define BOARD_INITACCELPINS_ACCEL_INT1_PORT PORTE                /*!<@brief PORT peripheral base pointer */
+#define BOARD_INITACCELPINS_ACCEL_INT1_PIN 14U                   /*!<@brief PORT pin number */
+#define BOARD_INITACCELPINS_ACCEL_INT1_PIN_MASK (1U << 14U)      /*!<@brief PORT pin mask */
+                                                                 /* @} */
+
+/*! @name PORTE11 (number 5), PTE11/J9[13]
+  @{ */
+
+/* Symbols to be used with GPIO driver */
+#define BOARD_INITACCELPINS_ACCEL_INT2_GPIO GPIOE                /*!<@brief GPIO peripheral base pointer */
+#define BOARD_INITACCELPINS_ACCEL_INT2_GPIO_PIN_MASK (1U << 11U) /*!<@brief GPIO pin mask */
+
+/* Symbols to be used with PORT driver */
+#define BOARD_INITACCELPINS_ACCEL_INT2_PORT PORTE                /*!<@brief PORT peripheral base pointer */
+#define BOARD_INITACCELPINS_ACCEL_INT2_PIN 11U                   /*!<@brief PORT pin number */
+#define BOARD_INITACCELPINS_ACCEL_INT2_PIN_MASK (1U << 11U)      /*!<@brief PORT pin mask */
+                                                                 /* @} */
 
 /*!
  * @brief Configures pin routing and optionally pin electrical features.

@@ -80,6 +80,26 @@ extern "C" {
 #define LPI2C0_IRQN LPI2C0_Master_IRQn
 /* LPI2C0 interrupt handler identifier. */
 #define LPI2C0_IRQHANDLER LPI2C0_Master_IRQHandler
+/* Alias for GPIOE peripheral */
+#define GPIOE_GPIO GPIOE
+/* Alias for PORTE */
+#define GPIOE_PORT PORTE
+/* GPIOE interrupt vector ID (number). */
+#define GPIOE_IRQN PORTE_IRQn
+/* GPIOE interrupt vector priority. */
+#define GPIOE_IRQ_PRIORITY 5
+/* GPIOE interrupt handler identifier. */
+#define GPIOE_IRQHANDLER PORTE_IRQHandler
+/* Alias for GPIOD peripheral */
+#define GPIOD_GPIO GPIOD
+/* Alias for PORTD */
+#define GPIOD_PORT PORTD
+/* GPIOD interrupt vector ID (number). */
+#define GPIOD_IRQN PORTD_IRQn
+/* GPIOD interrupt vector priority. */
+#define GPIOD_IRQ_PRIORITY 5
+/* GPIOD interrupt handler identifier. */
+#define GPIOD_IRQHANDLER PORTD_IRQHandler
 
 /***********************************************************************************************************************
  * Global variables
