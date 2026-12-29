@@ -19,7 +19,7 @@ const TransferStatus = struct {
     status: c.status_t,
 };
 
-inline fn error_map(ret: c.status_t) Lpi2cError!void {
+fn error_map(ret: c.status_t) Lpi2cError!void {
     return switch (ret) {
         @as(c.status_t, @intCast(c.kStatus_Success)) => {},
         @as(c.status_t, @intCast(c.kStatus_InvalidArgument)) => Lpi2cError.invalid_argument,

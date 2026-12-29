@@ -5,6 +5,7 @@ const connection = @import("connection.zig");
 const simpleConnection = @import("simpleConnection.zig");
 const ntp = @import("ntp.zig");
 const mqtt = @import("mqtt.zig");
+const sensor = @import("sensor.zig");
 
 var jobQueue = rtx.JobQueue(
     rtx.JobMsg(anyopaque),
@@ -141,7 +142,13 @@ const mainRunType = struct {
         _ = thread.flagsSet(@intFromEnum(flag)) catch {};
     }
 
+    var accel_test_cb_hits: u32 = 0;
+    var accel_test_last_val: bool = false;
+
     fn accel_int_cb(id: board.GpioId, val: bool) void {
+        _ = @atomicRmw(u32, &accel_test_cb_hits, .Add, 1, .monotonic);
+        @atomicStore(bool, &accel_test_last_val, val, .monotonic);
+
         if (!val) return;
 
         const flag: mainEvents = switch (id) {
@@ -152,19 +159,50 @@ const mainRunType = struct {
         _ = main_task.thread.flagsSet(@intFromEnum(flag)) catch {};
     }
 
+    fn orientation_cb(_: ?*anyopaque, event: sensor.SensorEvent) void {
+        switch (event) {
+            .orientation => |reading| {
+                if (reading.changed or reading.source == .hw_orient) {
+                    _ = board.c.printf(
+                        "Orientation [%s] -> %s (mg: x=%d y=%d z=%d)\r\n",
+                        reading.source.name(),
+                        reading.orientation.name(),
+                        reading.mg.x,
+                        reading.mg.y,
+                        reading.mg.z,
+                    );
+                }
+            },
+            .freefall => {
+                _ = board.c.printf("FREEFALL detected!\r\n");
+            },
+        }
+    }
+
     /// One-shot DRDY interrupt self-test for INT1 or INT2 (no board movement required).
     fn accelInterruptSelfTest(self: *@This(), comptime pin: board.accel.IntPin) !board.accel.AccelData {
         const gpio_pin = switch (pin) {
             .int1 => &board.gpio_accel_int1,
             .int2 => &board.gpio_accel_int2,
         };
+        const pin_num: u32 = switch (pin) {
+            .int1 => board.c.BOARD_INITACCELPINS_ACCEL_INT1_PIN,
+            .int2 => board.c.BOARD_INITACCELPINS_ACCEL_INT2_PIN,
+        };
         const event_flag: u32 = @intFromEnum(switch (pin) {
             .int1 => mainEvents.accel_int1,
             .int2 => mainEvents.accel_int2,
         });
 
+        // Reset sensor interrupt/buffer state and clear any latched SRC_DRDY from a
+        // previous run (an MCU/debugger reset does not power-cycle the FXLS8974CF).
         try board.accelerometer.enterStandby();
+        try board.accelerometer.disableInterrupts();
+        try board.accelerometer.disableSdcd();
+        try board.accelerometer.configureBuffer(.{ .buf_mode = .disabled }, .{ .buf_flush = true });
+        _ = try board.accelerometer.readAccel();
         _ = try board.accelerometer.readIntStatus();
+
         try board.accelerometer.configureInterrupts(
             .{
                 .int_pol = .active_high,
@@ -178,12 +216,15 @@ const mainRunType = struct {
             },
         );
 
+        @atomicStore(u32, &accel_test_cb_hits, 0, .monotonic);
+        @atomicStore(bool, &accel_test_last_val, false, .monotonic);
         _ = self.thread.flagsClear(event_flag) catch {};
         gpio_pin.setCallback(accel_int_cb);
         defer {
             gpio_pin.setCallback(null);
             board.accelerometer.enterStandby() catch {};
             board.accelerometer.disableInterrupts() catch {};
+            _ = board.accelerometer.readAccel() catch {};
             _ = self.thread.flagsClear(event_flag) catch {};
         }
 
@@ -191,6 +232,27 @@ const mainRunType = struct {
 
         const flags = try self.thread.flagsWait(event_flag, .osFlagsWaitAny, 100);
         if (flags == null) {
+            const int_st = board.accelerometer.readReg(.int_status) catch 0xFF;
+            const sys_m = board.accelerometer.readReg(.sys_mode) catch 0xFF;
+            const cfg4 = board.accelerometer.readReg(.sens_config4) catch 0xFF;
+            const en = board.accelerometer.readReg(.int_en) catch 0xFF;
+            const sel = board.accelerometer.readReg(.int_pin_sel) catch 0xFF;
+            const pin_lvl = board.c.GPIO_PinRead(board.c.GPIOE, pin_num);
+            const isfr = board.c.GPIO_PortGetInterruptFlags(board.c.GPIOE);
+            const hits = @atomicLoad(u32, &accel_test_cb_hits, .monotonic);
+            const last_val: u32 = @intFromBool(@atomicLoad(bool, &accel_test_last_val, .monotonic));
+            _ = board.c.printf(
+                "  diag: int_st=0x%02x sys=0x%02x cfg4=0x%02x en=0x%02x sel=0x%02x pin=%u isfr=0x%08x hits=%u last=%u\r\n",
+                int_st,
+                sys_m,
+                cfg4,
+                en,
+                sel,
+                pin_lvl,
+                isfr,
+                hits,
+                last_val,
+            );
             return error.AccelIntTimeout;
         }
 
@@ -234,6 +296,11 @@ const mainRunType = struct {
         } else |err| {
             _ = board.c.printf("ACCEL INT2 self-test FAIL: %s\r\n", @errorName(err).ptr);
         }
+
+        sensor.orientation.setCallback(orientation_cb, self);
+        sensor.orientation.start(.osPriorityNormal) catch |err| {
+            _ = board.c.printf("Orientation sensor start FAIL: %s\r\n", @errorName(err).ptr);
+        };
 
         // ---------------------------------------------------------------
 
