@@ -1,10 +1,12 @@
 const std = @import("std");
+const build_options = @import("build_options");
 const board = @import("board");
 const rtx = @import("cmsis_rtx");
 const connection = @import("connection.zig");
 const simpleConnection = @import("simpleConnection.zig");
 const ntp = @import("ntp.zig");
 const mqtt = @import("mqtt.zig");
+const http = @import("http.zig");
 const sensor = @import("sensor.zig");
 
 var jobQueue = rtx.JobQueue(
@@ -23,10 +25,17 @@ var ntpService: ntp.Ntp(
     ),
 ) = undefined;
 
+var httpClient: http.HttpClient(
+    connection.Connection(
+        simpleConnection.LwipConnection(.tcp_ip4),
+    ),
+) = undefined;
+
 const mainRunType = struct {
     const main_event_wait_period: u32 = 1000;
     const ntp_uri: std.Uri = std.Uri.parse("ntp://pool.ntp.org:123") catch unreachable;
     const mqtt_uri: std.Uri = std.Uri.parse("mqtt://broker.emqx.io:1883") catch unreachable;
+    const http_test_uri: std.Uri = std.Uri.parse(build_options.http_test_url) catch unreachable;
 
     thread: rtx.StaticThread(
         @This(),
@@ -56,10 +65,12 @@ const mainRunType = struct {
         dhcp_up: bool,
         ntp_acquired: bool,
         mqtt_running: bool,
+        http_test_done: bool,
     } = .{
         .dhcp_up = false,
         .ntp_acquired = false,
         .mqtt_running = false,
+        .http_test_done = false,
     },
 
     pub const mainEvents = enum(u32) {
@@ -273,6 +284,7 @@ const mainRunType = struct {
             .dhcp_up = false,
             .ntp_acquired = false,
             .mqtt_running = false,
+            .http_test_done = false,
         };
 
         board.lpuart2.write("MISO2 starting\r\n") catch {};
@@ -421,6 +433,11 @@ const mainRunType = struct {
                     _ = board.c.printf("DHCP up \n\r");
                     self.?.ntpTimer.start(1000) catch unreachable;
                     self.?.mainState.dhcp_up = true;
+
+                    if (!self.?.mainState.http_test_done) {
+                        self.?.mainState.http_test_done = true;
+                        self.?.run_http_head_test(&http_test_uri);
+                    }
                 }
 
                 // DHCP is down
@@ -460,6 +477,41 @@ const mainRunType = struct {
         }
 
         unreachable;
+    }
+
+    fn run_http_head_test(_: *@This(), uri: *const std.Uri) void {
+        _ = board.c.printf(
+            "HTTP HEAD test: %.*s\r\n",
+            @as(c_int, @intCast(build_options.http_test_url.len)),
+            build_options.http_test_url.ptr,
+        );
+
+        if (httpClient.head(uri, 5)) |parsed| {
+            const content_len: u32 = @intCast(parsed.content_length orelse 0);
+            const content_type_str = if (parsed.content_type) |ct| ct.getString() else "none";
+            const ranges_str: [*:0]const u8 = if (parsed.accept_ranges) |ar| switch (ar) {
+                .bytes => "bytes",
+                .none => "none",
+            } else "unset";
+            _ = board.c.printf(
+                "HTTP HEAD PASS: HTTP/1.%u %u (content-length=%u, type=%.*s, accept-ranges=%s)\r\n",
+                parsed.minor_version,
+                parsed.status_code,
+                content_len,
+                @as(c_int, @intCast(content_type_str.len)),
+                content_type_str.ptr,
+                ranges_str,
+            );
+            if (parsed.getEtag()) |etag| {
+                _ = board.c.printf(
+                    "HTTP ETag: %.*s\r\n",
+                    @as(c_int, @intCast(etag.len)),
+                    etag.ptr,
+                );
+            }
+        } else |err| {
+            _ = board.c.printf("HTTP HEAD FAIL: %s\r\n", @errorName(err).ptr);
+        }
     }
 
     inline fn process_ntp_trigger(
