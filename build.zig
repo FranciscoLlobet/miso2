@@ -94,6 +94,7 @@ pub fn build(b: *std.Build) void {
     exe.root_module.addImport("cmsis_rtx", board.module("cmsis_rtx"));
     exe.root_module.addImport("lwip", board.module("lwip"));
     exe.root_module.addImport("paho_mqtt_embedded_c", board.module("paho_mqtt_embedded_c"));
+    exe.root_module.addImport("picohttpparser", board.module("picohttpparser"));
 
     exe.root_module.addObjectFile(b.path("external/picolibc/libc.a"));
 
@@ -171,6 +172,17 @@ pub fn build(b: *std.Build) void {
 
     // A run step that will run the second test executable.
     const run_exe_tests = b.addRunArtifact(exe_tests);
+
+    const picohttp_host_dep = b.dependency("picohttpparser", .{
+        .target = b.graph.host,
+        .optimize = .Debug,
+    });
+    const picohttp_tests = b.addTest(.{
+        .root_module = picohttp_host_dep.module("picohttpparser"),
+    });
+    const run_picohttp_tests = b.addRunArtifact(picohttp_tests);
+    const test_picohttp_step = b.step("test-picohttp", "Run picohttpparser host unit tests");
+    test_picohttp_step.dependOn(&run_picohttp_tests.step);
 
     // A top level step for running all tests. dependOn can be called multiple
     // times and since the two run steps do not depend on one another, this will
