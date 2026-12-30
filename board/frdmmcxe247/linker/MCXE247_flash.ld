@@ -32,7 +32,8 @@ MEMORY
 {
   m_interrupts          (RX)  : ORIGIN = 0x00000000, LENGTH = 0x00000400
   m_flash_config        (RX)  : ORIGIN = 0x00000400, LENGTH = 0x00000010
-  m_text                (RX)  : ORIGIN = 0x00000410, LENGTH = 0x0017FBF0
+  m_fw_meta             (RX)  : ORIGIN = 0x00000410, LENGTH = 0x00000030
+  m_text                (RX)  : ORIGIN = 0x00000440, LENGTH = 0x0017FBC0
   m_data                (RW)  : ORIGIN = 0x1FFE0000, LENGTH = 0x0003F000
   m_data_2              (RW)  : ORIGIN = 0x2001F000, LENGTH = 0x00000000
 }
@@ -43,21 +44,32 @@ SECTIONS
   /* The startup code goes first into internal flash */
   .interrupts :
   {
+    FILL(0xFF)
     . = ALIGN(4);
     KEEP(*(.isr_vector))     /* Startup code */
     . = ALIGN(4);
-  } > m_interrupts
+  } > m_interrupts =0xFFFFFFFF
 
   .flash_config :
   {
+    FILL(0xFF)
     . = ALIGN(4);
     KEEP(*(.FlashConfig))    /* Flash Configuration Field (FCF) */
     . = ALIGN(4);
-  } > m_flash_config
+  } > m_flash_config =0xFFFFFFFF
+
+  .fw_meta :
+  {
+    FILL(0xFF)
+    . = ALIGN(4);
+    KEEP(*(.fw_meta))        /* Firmware image length & CRC-32 metadata */
+    . = ORIGIN(m_fw_meta) + LENGTH(m_fw_meta);
+  } > m_fw_meta =0xFFFFFFFF
 
   /* The program code and other data goes into internal flash */
   .text :
   {
+    FILL(0xFF)
     . = ALIGN(4);
     *(.text)                 /* .text sections (code) */
     *(.text*)                /* .text* sections (code) */
@@ -69,22 +81,35 @@ SECTIONS
     KEEP (*(.init))
     KEEP (*(.fini))
     . = ALIGN(4);
-  } > m_text
+  } > m_text =0xFFFFFFFF
 
   .ARM.extab :
   {
+    FILL(0xFF)
     *(.ARM.extab* .gnu.linkonce.armextab.*)
-  } > m_text
+    . = ALIGN(4);
+  } > m_text =0xFFFFFFFF
+
+  .eh_frame_hdr :
+  {
+    FILL(0xFF)
+    *(.eh_frame_hdr)
+    *(.eh_frame_entry .eh_frame_entry.*)
+    . = ALIGN(4);
+  } > m_text =0xFFFFFFFF
 
   .ARM :
   {
+    FILL(0xFF)
     __exidx_start = .;
     *(.ARM.exidx*)
     __exidx_end = .;
-  } > m_text
+    . = ALIGN(4);
+  } > m_text =0xFFFFFFFF
 
  .ctors :
   {
+    FILL(0xFF)
     __CTOR_LIST__ = .;
     /* gcc uses crtbegin.o to find the start of
        the constructors, so we make sure it is
@@ -105,10 +130,12 @@ SECTIONS
     KEEP (*(SORT(.ctors.*)))
     KEEP (*(.ctors))
     __CTOR_END__ = .;
-  } > m_text
+    . = ALIGN(4);
+  } > m_text =0xFFFFFFFF
 
   .dtors :
   {
+    FILL(0xFF)
     __DTOR_LIST__ = .;
     KEEP (*crtbegin.o(.dtors))
     KEEP (*crtbegin?.o(.dtors))
@@ -116,49 +143,57 @@ SECTIONS
     KEEP (*(SORT(.dtors.*)))
     KEEP (*(.dtors))
     __DTOR_END__ = .;
-  } > m_text
+    . = ALIGN(4);
+  } > m_text =0xFFFFFFFF
 
   .preinit_array :
   {
+    FILL(0xFF)
     PROVIDE_HIDDEN (__preinit_array_start = .);
     KEEP (*(.preinit_array*))
     PROVIDE_HIDDEN (__preinit_array_end = .);
-  } > m_text
+    . = ALIGN(4);
+  } > m_text =0xFFFFFFFF
 
   .init_array :
   {
+    FILL(0xFF)
     PROVIDE_HIDDEN (__init_array_start = .);
     KEEP (*(SORT(.init_array.*)))
     KEEP (*(.init_array*))
     PROVIDE_HIDDEN (__init_array_end = .);
-  } > m_text
+    . = ALIGN(4);
+  } > m_text =0xFFFFFFFF
 
   .fini_array :
   {
+    FILL(0xFF)
     PROVIDE_HIDDEN (__fini_array_start = .);
     KEEP (*(SORT(.fini_array.*)))
     KEEP (*(.fini_array*))
     PROVIDE_HIDDEN (__fini_array_end = .);
-  } > m_text
+    . = ALIGN(4);
+  } > m_text =0xFFFFFFFF
 
   __etext = .;    /* define a global symbol at end of code */
   __DATA_ROM = .; /* Symbol is used by startup for data initialization */
 
   .data : AT(__DATA_ROM)
   {
+    FILL(0xFF)
     . = ALIGN(4);
     __DATA_RAM = .;
     __data_start__ = .;      /* create a global symbol at data start */
     *(.data)                 /* .data sections */
     *(.data*)                /* .data* sections */
     *(NonCacheable.init)     /* NonCacheable init section */
-    *(NonCacheable)          /* NonCacheable section */
+    *(NonCacheable*)         /* NonCacheable sections (including Clang %nobits suffix) */
     *(CodeQuickAccess)       /* quick access code section */
     *(DataQuickAccess)       /* quick access data section */
     KEEP(*(.jcr*))
     . = ALIGN(4);
     __data_end__ = .;        /* define a global symbol at data end */
-  } > m_data
+  } > m_data =0xFFFFFFFF
 
   __DATA_END = __DATA_ROM + (__data_end__ - __data_start__);
   text_end = ORIGIN(m_text) + LENGTH(m_text);
@@ -179,7 +214,7 @@ SECTIONS
     __END_BSS = .;
   } > m_data
 
-  .heap :
+  .heap (NOLOAD) :
   {
     . = ALIGN(8);
     __end__ = .;
@@ -190,7 +225,7 @@ SECTIONS
     __heap_limit = .; /* Add for _sbrk */
   } > m_data
 
-  .stack :
+  .stack (NOLOAD) :
   {
     . = ALIGN(8);
     . += STACK_SIZE;

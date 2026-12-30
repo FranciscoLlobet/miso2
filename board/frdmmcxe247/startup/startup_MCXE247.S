@@ -288,6 +288,21 @@ __isr_vector:
     .long 0xFFFFFFFF
     .long 0xFFFFFFFE
 
+/* Firmware Metadata (patched at build time) */
+    .section .fw_meta, "a"
+    .align 2
+    .globl __fw_length
+    .type __fw_length, %object
+__fw_length:
+    .long 0xFFFFFFFF
+    .size __fw_length, 4
+
+    .globl __fw_crc32
+    .type __fw_crc32, %object
+__fw_crc32:
+    .long 0xFFFFFFFF
+    .size __fw_crc32, 4
+
     .text
     .thumb
 

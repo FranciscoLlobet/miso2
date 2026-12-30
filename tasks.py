@@ -13,6 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parent
 ZIG_FORMAT_TARGETS = [
     "build.zig",
     "src",
+    "tools",
     "board/frdmmcxe247/build.zig",
     "board/frdmmcxe247/src",
     "external/cmsis_6/build.zig",
