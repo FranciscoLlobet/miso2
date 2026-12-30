@@ -6,6 +6,33 @@ const simpleConnection = @import("simpleConnection.zig");
 const ntp = @import("ntp.zig");
 const mqtt = @import("mqtt.zig");
 const sensor = @import("sensor.zig");
+pub const partition = @import("partition.zig");
+
+/// Board-backed internal flash partition type (MCXE247 FTFC, 4 KB sector write-back cache).
+pub const FlashPartition = partition.Partition(
+    @TypeOf(board.internal_flash),
+    &board.internal_flash,
+    .{},
+);
+
+comptime {
+    _ = &FlashPartition.mount;
+    _ = &FlashPartition.unmount;
+    _ = &FlashPartition.open;
+    _ = &FlashPartition.openDesc;
+    _ = &FlashPartition.close;
+    _ = &FlashPartition.sync;
+    _ = &FlashPartition.tell;
+    _ = &FlashPartition.write;
+    _ = &FlashPartition.read;
+    _ = &FlashPartition.readEof;
+    _ = &FlashPartition.lseek;
+    _ = &FlashPartition.rewind;
+    _ = &FlashPartition.truncate;
+    _ = &FlashPartition.erase;
+    _ = &@TypeOf(board.internal_flash).verifyErase;
+    _ = &@TypeOf(board.internal_flash).verifyProgram;
+}
 
 var jobQueue = rtx.JobQueue(
     rtx.JobMsg(anyopaque),

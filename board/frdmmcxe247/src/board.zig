@@ -13,6 +13,7 @@ pub const accel = @import("accel.zig");
 pub const mag = @import("mag.zig");
 
 pub const gpio = @import("gpio.zig");
+pub const flash = @import("flash.zig");
 
 pub fn initPreKernel() void {
     // BOARD init from MEX file
@@ -62,6 +63,8 @@ pub fn initialize() void {
     magnetometer.initialize() catch {};
 
     system_rtc.start();
+
+    internal_flash.initialize() catch unreachable;
 
     runtime.hwJobQueue.initialize() catch unreachable;
 }
@@ -265,3 +268,5 @@ pub var system_rtc = rtc.Rtc(
     c.RTC_PERIPHERAL,
     0,
 ).default();
+
+pub var internal_flash = flash.Flash("INTERNAL_FLASH").default();

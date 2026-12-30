@@ -149,6 +149,7 @@ pub fn build(b: *std.Build) void {
             "board/pin_mux.c",
             "board/system_MCXE247.c",
             "board/picolibc_stubs.c",
+            "board/flash_shim.c",
             "board/ethernet/enet_ethernetif.c",
             "board/ethernet/enet_ethernetif_kinetis.c",
             "board/ethernet/ethernetif.c",
