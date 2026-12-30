@@ -53,6 +53,9 @@
         .paho_mqtt_embedded_c = .{
             .path = "../../external/paho.mqtt.embedded-c",
         },
+        .picohttpparser = .{
+            .path = "../../external/picohttpparser",
+        },
         // See `zig fetch --save <url>` for a command-line interface for adding dependencies.
         //.example = .{
         //    // When updating this field to a new URL, be sure to delete the corresponding

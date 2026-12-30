@@ -1,0 +1,13 @@
+.{
+    .name = .picohttpparser,
+    .version = "0.0.0",
+    .fingerprint = 0x1b2f3dfeba5e6fe3, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "picohttpparser",
+    },
+}
