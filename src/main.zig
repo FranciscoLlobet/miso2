@@ -8,6 +8,7 @@ const ntp = @import("ntp.zig");
 const mqtt = @import("mqtt.zig");
 const http = @import("http.zig");
 const sensor = @import("sensor.zig");
+const fw_crc = @import("fw_crc.zig");
 
 var jobQueue = rtx.JobQueue(
     rtx.JobMsg(anyopaque),
@@ -288,6 +289,30 @@ const mainRunType = struct {
         };
 
         board.lpuart2.write("MISO2 starting\r\n") catch {};
+
+        // Startup firmware integrity self-check (IEEE 802.3 CRC-32 over 0x00000000..__fw_length)
+        const crc_report = fw_crc.selfTest();
+        switch (crc_report.status) {
+            .pass => {
+                _ = board.c.printf(
+                    "FW CRC-32 self-test PASS (len=%u B, crc=0x%08x, check=0x%08x)\r\n",
+                    crc_report.fw_length,
+                    crc_report.crc_word,
+                    crc_report.computed_crc,
+                );
+            },
+            .invalid_length, .crc_mismatch => {
+                _ = board.c.printf(
+                    "FW CRC-32 self-test FAIL (%s: len=0x%08x, crc=0x%08x, check=0x%08x)\r\n",
+                    @tagName(crc_report.status).ptr,
+                    crc_report.fw_length,
+                    crc_report.crc_word,
+                    crc_report.computed_crc,
+                );
+                board.led_red.set();
+                while (true) {}
+            },
+        }
 
         // Test again the Who am I registers
         board.accelerometer.whoAmI() catch unreachable;

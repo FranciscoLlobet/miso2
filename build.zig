@@ -112,17 +112,33 @@ pub fn build(b: *std.Build) void {
 
     exe.setLinkerScript(b.path("board/frdmmcxe247/linker/MCXE247_flash.ld"));
 
-    const hex = b.addObjCopy(exe.getEmittedBin(), .{
-        .format = .hex,
+    // Host-side ELF patcher that embeds __fw_length and compensating __fw_crc32
+    // so that IEEE 802.3 CRC-32 over 0x00000000 .. __fw_length equals 0x00000000.
+    const patcher_mod = b.createModule(.{
+        .root_source_file = b.path("tools/patch_fw_crc.zig"),
+        .target = b.graph.host,
+        .optimize = .ReleaseSafe,
+    });
+    const patcher = b.addExecutable(.{
+        .name = "patch_fw_crc",
+        .root_module = patcher_mod,
     });
 
-    // This declares intent for the executable to be installed into the
-    // install prefix when running `zig build` (i.e. when executing the default
-    // step). By default the install prefix is `zig-out/` but can be overridden
-    // by passing `--prefix` or `-p`.
-    b.installArtifact(exe);
+    const patch_elf = b.addRunArtifact(patcher);
+    patch_elf.addFileArg(exe.getEmittedBin());
+    const patched_elf = patch_elf.addOutputFileArg("miso2.elf");
 
+    const hex = b.addObjCopy(patched_elf, .{
+        .format = .hex,
+    });
+    const bin = b.addObjCopy(patched_elf, .{
+        .format = .bin,
+    });
+
+    // Install patched firmware ELF and derived HEX/BIN images into <prefix>/bin/.
+    b.getInstallStep().dependOn(&b.addInstallBinFile(patched_elf, "miso2.elf").step);
     b.getInstallStep().dependOn(&b.addInstallBinFile(hex.getOutput(), "miso2.hex").step);
+    b.getInstallStep().dependOn(&b.addInstallBinFile(bin.getOutput(), "miso2.bin").step);
 
     const docs_obj = b.addObject(.{
         .name = "miso2",
@@ -162,25 +178,20 @@ pub fn build(b: *std.Build) void {
         run_cmd.addArgs(args);
     }
 
-    // Creates an executable that will run `test` blocks from the provided module.
-    // Here `mod` needs to define a target, which is why earlier we made sure to
-    // set the releative field.
-    const mod_tests = b.addTest(.{
-        .root_module = mod,
+    // Host unit tests for the build-time ELF CRC patcher and firmware CRC self-check logic.
+    const patcher_tests = b.addTest(.{
+        .root_module = patcher_mod,
     });
+    const run_patcher_tests = b.addRunArtifact(patcher_tests);
 
-    // A run step that will run the test executable.
-    const run_mod_tests = b.addRunArtifact(mod_tests);
-
-    // Creates an executable that will run `test` blocks from the executable's
-    // root module. Note that test executables only test one module at a time,
-    // hence why we have to create two separate ones.
-    const exe_tests = b.addTest(.{
-        .root_module = exe.root_module,
+    const fw_crc_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/fw_crc.zig"),
+            .target = b.graph.host,
+            .optimize = .Debug,
+        }),
     });
-
-    // A run step that will run the second test executable.
-    const run_exe_tests = b.addRunArtifact(exe_tests);
+    const run_fw_crc_tests = b.addRunArtifact(fw_crc_tests);
 
     const picohttp_host_dep = b.dependency("picohttpparser", .{
         .target = b.graph.host,
@@ -207,12 +218,11 @@ pub fn build(b: *std.Build) void {
     test_picohttp_step.dependOn(&run_picohttp_tests.step);
     test_picohttp_step.dependOn(&run_http_client_tests.step);
 
-    // A top level step for running all tests. dependOn can be called multiple
-    // times and since the two run steps do not depend on one another, this will
-    // make the two of them run in parallel.
-    const test_step = b.step("test", "Run tests");
-    test_step.dependOn(&run_mod_tests.step);
-    test_step.dependOn(&run_exe_tests.step);
+    const test_step = b.step("test", "Run host unit tests");
+    test_step.dependOn(&run_patcher_tests.step);
+    test_step.dependOn(&run_fw_crc_tests.step);
+    test_step.dependOn(&run_picohttp_tests.step);
+    test_step.dependOn(&run_http_client_tests.step);
 
     // Just like flags, top level steps are also listed in the `--help` menu.
     //
