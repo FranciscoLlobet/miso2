@@ -14,6 +14,7 @@ pub const mag = @import("mag.zig");
 
 pub const gpio = @import("gpio.zig");
 pub const flash = @import("flash.zig");
+pub const crc = @import("crc.zig");
 
 pub fn initPreKernel() void {
     // BOARD init from MEX file
@@ -65,6 +66,7 @@ pub fn initialize() void {
     system_rtc.start();
 
     internal_flash.initialize() catch unreachable;
+    crc32.initialize() catch unreachable;
 
     runtime.hwJobQueue.initialize() catch unreachable;
 }
@@ -270,3 +272,8 @@ pub var system_rtc = rtc.Rtc(
 ).default();
 
 pub var internal_flash = flash.Flash("INTERNAL_FLASH").default();
+
+pub var crc32 = crc.Crc32(
+    "CRC32",
+    c.CRC_PERIPHERAL,
+).default();

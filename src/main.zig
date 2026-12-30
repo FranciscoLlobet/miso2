@@ -317,8 +317,8 @@ const mainRunType = struct {
 
         board.lpuart2.write("MISO2 starting\r\n") catch {};
 
-        // Startup firmware integrity self-check (IEEE 802.3 CRC-32 over 0x00000000..__fw_length)
-        const crc_report = fw_crc.selfTest();
+        // Startup firmware integrity self-check (hardware IEEE 802.3 CRC-32 over 0x00000000..__fw_length)
+        const crc_report = fw_crc.selfTest(&board.crc32);
         switch (crc_report.status) {
             .pass => {
                 _ = board.c.printf(
@@ -328,7 +328,7 @@ const mainRunType = struct {
                     crc_report.computed_crc,
                 );
             },
-            .invalid_length, .crc_mismatch => {
+            .invalid_length, .crc_mismatch, .hw_error => {
                 _ = board.c.printf(
                     "FW CRC-32 self-test FAIL (%s: len=0x%08x, crc=0x%08x, check=0x%08x)\r\n",
                     @tagName(crc_report.status).ptr,
