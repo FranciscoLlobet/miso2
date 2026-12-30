@@ -26,6 +26,8 @@ ZIG_FORMAT_TARGETS = [
     "external/mcuxsdk-core/build.zig",
     "external/paho.mqtt.embedded-c/build.zig",
     "external/paho.mqtt.embedded-c/src",
+    "external/picohttpparser/build.zig",
+    "external/picohttpparser/src",
 ]
 
 

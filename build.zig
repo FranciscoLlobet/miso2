@@ -21,6 +21,14 @@ pub fn build(b: *std.Build) void {
     // between Debug, ReleaseSafe, ReleaseFast, and ReleaseSmall. Here we do not
     // set a preferred release mode, allowing the user to decide how to optimize.
     const optimize = b.standardOptimizeOption(.{});
+    const http_test_url = b.option(
+        []const u8,
+        "http_test_url",
+        "Target URL for the startup HTTP HEAD test (default: http://192.168.16.158:80/)",
+    ) orelse "http://192.168.16.158:80/";
+
+    const build_options = b.addOptions();
+    build_options.addOption([]const u8, "http_test_url", http_test_url);
     // It's also possible to define more custom flags to toggle optional features
     // of this build script using `b.option()`. All defined flags (including
     // target and optimize options) will be listed when running `zig build --help`
@@ -94,6 +102,8 @@ pub fn build(b: *std.Build) void {
     exe.root_module.addImport("cmsis_rtx", board.module("cmsis_rtx"));
     exe.root_module.addImport("lwip", board.module("lwip"));
     exe.root_module.addImport("paho_mqtt_embedded_c", board.module("paho_mqtt_embedded_c"));
+    exe.root_module.addImport("picohttpparser", board.module("picohttpparser"));
+    exe.root_module.addOptions("build_options", build_options);
 
     exe.root_module.addObjectFile(b.path("external/picolibc/libc.a"));
 
@@ -183,9 +193,36 @@ pub fn build(b: *std.Build) void {
     });
     const run_fw_crc_tests = b.addRunArtifact(fw_crc_tests);
 
+    const picohttp_host_dep = b.dependency("picohttpparser", .{
+        .target = b.graph.host,
+        .optimize = .Debug,
+    });
+    const picohttp_tests = b.addTest(.{
+        .root_module = picohttp_host_dep.module("picohttpparser"),
+    });
+    const run_picohttp_tests = b.addRunArtifact(picohttp_tests);
+
+    const http_client_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/http.zig"),
+            .target = b.graph.host,
+            .optimize = .Debug,
+            .imports = &.{
+                .{ .name = "picohttpparser", .module = picohttp_host_dep.module("picohttpparser") },
+            },
+        }),
+    });
+    const run_http_client_tests = b.addRunArtifact(http_client_tests);
+
+    const test_picohttp_step = b.step("test-picohttp", "Run picohttpparser and HTTP client host unit tests");
+    test_picohttp_step.dependOn(&run_picohttp_tests.step);
+    test_picohttp_step.dependOn(&run_http_client_tests.step);
+
     const test_step = b.step("test", "Run host unit tests");
     test_step.dependOn(&run_patcher_tests.step);
     test_step.dependOn(&run_fw_crc_tests.step);
+    test_step.dependOn(&run_picohttp_tests.step);
+    test_step.dependOn(&run_http_client_tests.step);
 
     // Just like flags, top level steps are also listed in the `--help` menu.
     //
