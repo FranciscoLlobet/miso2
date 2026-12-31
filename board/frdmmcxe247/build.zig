@@ -87,6 +87,13 @@ pub fn build(b: *std.Build) void {
     const picohttp_lib = picohttp_dep.artifact("picohttpparser");
     const picohttp_mod = picohttp_dep.module("picohttpparser");
 
+    const flashdb_dep = b.dependency("flashdb", .{
+        .target = target,
+        .optimize = optimize,
+    });
+    const flashdb_lib = flashdb_dep.artifact("flashdb");
+    const flashdb_mod = flashdb_dep.module("flashdb");
+
     // Inject board-owned lwipopts.h and CMSIS headers into the lwip package —
     // analogous to how rtx_config/ and device headers are injected into cmsis_rtx.
     // lwipopts.h lives in lwip_config/ (board-specific configuration).
@@ -191,6 +198,7 @@ pub fn build(b: *std.Build) void {
     lib.root_module.linkLibrary(lwip_lib);
     lib.root_module.linkLibrary(mqtt_lib);
     lib.root_module.linkLibrary(picohttp_lib);
+    lib.root_module.linkLibrary(flashdb_lib);
 
     // Inject board RTX config and NXP device headers into cmsis_rtx
     cmsis_rtx_lib.root_module.addCMacro("CPU_MCXE247VLQ", "1");
@@ -214,6 +222,7 @@ pub fn build(b: *std.Build) void {
     b.modules.put(b.allocator, b.dupe("lwip"), lwip_mod) catch @panic("OOM");
     b.modules.put(b.allocator, b.dupe("paho_mqtt_embedded_c"), mqtt_mod) catch @panic("OOM");
     b.modules.put(b.allocator, b.dupe("picohttpparser"), picohttp_mod) catch @panic("OOM");
+    b.modules.put(b.allocator, b.dupe("flashdb"), flashdb_mod) catch @panic("OOM");
 
     b.installArtifact(lib);
 }
