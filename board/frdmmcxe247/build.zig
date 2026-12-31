@@ -210,8 +210,9 @@ pub fn build(b: *std.Build) void {
     cmsis_rtx_mod.addIncludePath(rtx_config_path);
     cmsis_rtx_mod.addIncludePath(device_include);
 
-    // Make cmsis_rtx available for import inside board.zig
+    // Make cmsis_rtx and flashdb available for import inside board.zig / fal_port.zig
     board.addImport("cmsis_rtx", cmsis_rtx_mod);
+    board.addImport("flashdb", flashdb_mod);
 
     // Link cmsis_rtx into the board lib so root only needs to link board
     lib.root_module.linkLibrary(cmsis_rtx_lib);

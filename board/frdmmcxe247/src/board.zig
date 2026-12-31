@@ -15,6 +15,11 @@ pub const mag = @import("mag.zig");
 pub const gpio = @import("gpio.zig");
 pub const flash = @import("flash.zig");
 pub const crc = @import("crc.zig");
+pub const fal_port = @import("fal_port.zig");
+
+comptime {
+    fal_port.link();
+}
 
 pub fn initPreKernel() void {
     // BOARD init from MEX file

@@ -175,10 +175,20 @@ pub fn build(b: *std.Build) void {
     mod.linkLibrary(lib);
 
     // =========================================================================
-    // Host Unit Tests
+    // Host Unit Tests (separate test root so downstream test suites can supply
+    // their own FAL mocks without `fal_*` symbol collisions)
     // =========================================================================
+    const test_mod = b.addModule("flashdb_tests", .{
+        .root_source_file = b.path("src/tests.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = !is_freestanding,
+        .imports = &.{
+            .{ .name = "flashdb", .module = mod },
+        },
+    });
     const mod_tests = b.addTest(.{
-        .root_module = mod,
+        .root_module = test_mod,
     });
     const run_mod_tests = b.addRunArtifact(mod_tests);
 

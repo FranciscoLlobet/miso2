@@ -9,6 +9,7 @@ const mqtt = @import("mqtt.zig");
 const http = @import("http.zig");
 const sensor = @import("sensor.zig");
 const fw_crc = @import("fw_crc.zig");
+const settings = @import("settings.zig");
 pub const partition = @import("partition.zig");
 
 /// Board-backed Program Flash partition type (MCXE247 PFlash, 4 KB sector write-back cache).
@@ -102,9 +103,14 @@ var httpClient: http.HttpClient(
 
 const mainRunType = struct {
     const main_event_wait_period: u32 = 1000;
-    const ntp_uri: std.Uri = std.Uri.parse("ntp://pool.ntp.org:123") catch unreachable;
-    const mqtt_uri: std.Uri = std.Uri.parse("mqtt://broker.emqx.io:1883") catch unreachable;
     const http_test_uri: std.Uri = std.Uri.parse(build_options.http_test_url) catch unreachable;
+
+    sntp_uri_buf: [settings.max_uri_len]u8,
+    sntp_uri: std.Uri,
+    mqtt_uri_buf: [settings.max_uri_len]u8,
+    mqtt_uri: std.Uri,
+    mqtt_client_id_buf: [settings.max_client_id_len]u8,
+    mqtt_client_id: []const u8,
 
     thread: rtx.StaticThread(
         @This(),
@@ -358,6 +364,32 @@ const mainRunType = struct {
 
         board.lpuart2.write("MISO2 starting\r\n") catch {};
 
+        // Initialize FlashDB settings partition (auto-formats & seeds defaults on blank flash)
+        self.?.sntp_uri = std.Uri.parse(settings.Defaults.sntp_uri) catch unreachable;
+        self.?.mqtt_uri = std.Uri.parse(settings.Defaults.mqtt_uri) catch unreachable;
+        self.?.mqtt_client_id = settings.Defaults.mqtt_client_id;
+
+        if (settings.init()) |init_status| {
+            const boot_cnt = settings.incrementBootCount() catch 0;
+            if (settings.getSntpUri(&self.?.sntp_uri_buf)) |uri| {
+                self.?.sntp_uri = uri;
+            } else |_| {}
+            if (settings.getMqttUri(&self.?.mqtt_uri_buf)) |uri| {
+                self.?.mqtt_uri = uri;
+            } else |_| {}
+            if (settings.getMqttClientId(&self.?.mqtt_client_id_buf)) |cid| {
+                self.?.mqtt_client_id = cid;
+            } else |_| {}
+
+            _ = board.c.printf(
+                "Settings ready (%s, boot=%u)\r\n",
+                @tagName(init_status).ptr,
+                boot_cnt,
+            );
+        } else |err| {
+            _ = board.c.printf("Settings init FAIL (%s); using compile-time defaults\r\n", @errorName(err).ptr);
+        }
+
         // Startup firmware integrity self-check (hardware IEEE 802.3 CRC-32 over 0x00000000..__fw_length)
         const crc_report = fw_crc.selfTest(&board.crc32);
         switch (crc_report.status) {
@@ -507,8 +539,8 @@ const mainRunType = struct {
                         self.?.mainState.ntp_acquired = true;
 
                         mqtt.service.start(
-                            &mqtt_uri,
-                            "miso2",
+                            &self.?.mqtt_uri,
+                            self.?.mqtt_client_id,
                             .osPriorityNormal,
                         ) catch unreachable;
                     }
@@ -518,7 +550,7 @@ const mainRunType = struct {
 
                 // NTP Timer trigger
                 if (0 != (flags & @intFromEnum(mainEvents.trigger_ntp))) {
-                    self.?.process_ntp_trigger(&ntp_uri) catch unreachable;
+                    self.?.process_ntp_trigger(&self.?.sntp_uri) catch unreachable;
                 }
 
                 // DHCP is up
