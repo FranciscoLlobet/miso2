@@ -30,7 +30,10 @@ SRAM_SIZE = 0x0003F000
 VENDORED_EXTERNAL_DIRS = {
     "CMSIS_6",
     "CMSIS-RTX",
+    "FlashDB",
+    "generated",
     "lwip",
+    "mbedtls",
     "mcux-component",
     "mcux-devices-mcx",
     "mcuxsdk-core",
@@ -86,7 +89,7 @@ def _iter_group_files(root: Path) -> list[tuple[str, Path]]:
     add_tree("board_zig", board_dir / "src")
 
     # Board C/ASM/linker/config layer
-    for subdir in ("board", "startup", "rtx_config", "lwip_config", "linker"):
+    for subdir in ("board", "startup", "rtx_config", "lwip_config", "mbedtls_config", "linker"):
         add_tree("board_c", board_dir / subdir)
 
     # First-party Zig wrappers for external C libraries (excluding vendored upstream repos)

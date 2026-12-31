@@ -28,3 +28,6 @@
 [submodule "external/flashdb/FlashDB"]
 	path = external/flashdb/FlashDB
 	url = git@github.com:FranciscoLlobet/FlashDB.git
+[submodule "external/mbedtls/mbedtls"]
+	path = external/mbedtls/mbedtls
+	url = git@github.com:FranciscoLlobet/mbedtls.git

@@ -94,14 +94,24 @@ pub fn build(b: *std.Build) void {
     const flashdb_lib = flashdb_dep.artifact("flashdb");
     const flashdb_mod = flashdb_dep.module("flashdb");
 
+    const mbedtls_dep = b.dependency("mbedtls", .{
+        .target = target,
+        .optimize = optimize,
+    });
+    const mbedtls_lib = mbedtls_dep.artifact("mbedtls");
+    const mbedtls_mod = mbedtls_dep.module("mbedtls");
+
     // Inject board-owned lwipopts.h and CMSIS headers into the lwip package —
     // analogous to how rtx_config/ and device headers are injected into cmsis_rtx.
     // lwipopts.h lives in lwip_config/ (board-specific configuration).
     // CMSIS-RTOS2 headers (cmsis_os2.h) and core headers (__get_IPSR) are needed
     // by lwip/src/sys_arch.c which uses CMSIS-RTOS2 API.
     const lwip_config_path = b.path("lwip_config");
+    const mbedtls_config_path = b.path("mbedtls_config");
+    const rtx_config_path = b.path("rtx_config");
     const cmsis_core_inc = cmsis_6.artifact("CMSIS_6").getEmittedIncludeTree().path(b, "cmsis_6/core/include");
     const cmsis_rtos2_inc = cmsis_6.artifact("CMSIS_6").getEmittedIncludeTree().path(b, "cmsis_6/rtos2/include");
+    const cmsis_rtx_inc = cmsis_rtx_lib.getEmittedIncludeTree().path(b, "cmsis_rtx/include");
     lwip_lib.root_module.addIncludePath(lwip_config_path);
     lwip_lib.root_module.addIncludePath(cmsis_rtos2_inc);
     lwip_lib.root_module.addIncludePath(cmsis_core_inc);
@@ -110,6 +120,18 @@ pub fn build(b: *std.Build) void {
     lwip_mod.addIncludePath(cmsis_rtos2_inc);
     lwip_mod.addIncludePath(cmsis_core_inc);
     lwip_mod.addImport("cmsis_rtx", cmsis_rtx_mod);
+
+    // Inject board-owned threading_alt.h and CMSIS-RTX5 headers into mbedtls.
+    mbedtls_lib.root_module.addIncludePath(mbedtls_config_path);
+    mbedtls_lib.root_module.addIncludePath(rtx_config_path);
+    mbedtls_lib.root_module.addIncludePath(cmsis_rtx_inc);
+    mbedtls_lib.root_module.addIncludePath(cmsis_rtos2_inc);
+    mbedtls_lib.root_module.addIncludePath(cmsis_core_inc);
+    mbedtls_mod.addIncludePath(mbedtls_config_path);
+    mbedtls_mod.addIncludePath(rtx_config_path);
+    mbedtls_mod.addIncludePath(cmsis_rtx_inc);
+    mbedtls_mod.addIncludePath(cmsis_rtos2_inc);
+    mbedtls_mod.addIncludePath(cmsis_core_inc);
 
     // Create a Zig module for board-specific code (Zig only, no C files)
     const board = b.addModule("board", .{
@@ -199,10 +221,10 @@ pub fn build(b: *std.Build) void {
     lib.root_module.linkLibrary(mqtt_lib);
     lib.root_module.linkLibrary(picohttp_lib);
     lib.root_module.linkLibrary(flashdb_lib);
+    lib.root_module.linkLibrary(mbedtls_lib);
 
     // Inject board RTX config and NXP device headers into cmsis_rtx
     cmsis_rtx_lib.root_module.addCMacro("CPU_MCXE247VLQ", "1");
-    const rtx_config_path = b.path("rtx_config");
     const device_include = mcux_devices_mcx.artifact("mcux-devices-mcx")
         .getEmittedIncludeTree().path(b, "mcux-devices-mcx/include");
     cmsis_rtx_lib.root_module.addIncludePath(rtx_config_path);
@@ -210,9 +232,10 @@ pub fn build(b: *std.Build) void {
     cmsis_rtx_mod.addIncludePath(rtx_config_path);
     cmsis_rtx_mod.addIncludePath(device_include);
 
-    // Make cmsis_rtx and flashdb available for import inside board.zig / fal_port.zig
+    // Make cmsis_rtx, flashdb, and mbedtls available for import inside board.zig / port modules
     board.addImport("cmsis_rtx", cmsis_rtx_mod);
     board.addImport("flashdb", flashdb_mod);
+    board.addImport("mbedtls", mbedtls_mod);
 
     // Link cmsis_rtx into the board lib so root only needs to link board
     lib.root_module.linkLibrary(cmsis_rtx_lib);
@@ -224,6 +247,7 @@ pub fn build(b: *std.Build) void {
     b.modules.put(b.allocator, b.dupe("paho_mqtt_embedded_c"), mqtt_mod) catch @panic("OOM");
     b.modules.put(b.allocator, b.dupe("picohttpparser"), picohttp_mod) catch @panic("OOM");
     b.modules.put(b.allocator, b.dupe("flashdb"), flashdb_mod) catch @panic("OOM");
+    b.modules.put(b.allocator, b.dupe("mbedtls"), mbedtls_mod) catch @panic("OOM");
 
     b.installArtifact(lib);
 }

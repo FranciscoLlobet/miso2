@@ -16,9 +16,11 @@ pub const gpio = @import("gpio.zig");
 pub const flash = @import("flash.zig");
 pub const crc = @import("crc.zig");
 pub const fal_port = @import("fal_port.zig");
+pub const mbedtls_port = @import("mbedtls_port.zig");
 
 comptime {
     fal_port.link();
+    mbedtls_port.link();
 }
 
 pub fn initPreKernel() void {
@@ -72,6 +74,7 @@ pub fn initialize() void {
 
     ftfc.initialize() catch unreachable;
     crc32.initialize() catch unreachable;
+    mbedtls_port.initialize() catch unreachable;
 
     runtime.hwJobQueue.initialize() catch unreachable;
 }

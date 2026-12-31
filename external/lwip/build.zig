@@ -29,6 +29,7 @@ pub fn build(b: *std.Build) void {
 
     const c_flags = &.{
         "-std=c99",
+        "-O2",
         "-ffunction-sections",
         "-fdata-sections",
         "-fno-common",

@@ -29,6 +29,8 @@ ZIG_FORMAT_TARGETS = [
     "external/paho.mqtt.embedded-c/src",
     "external/picohttpparser/build.zig",
     "external/picohttpparser/src",
+    "external/mbedtls/build.zig",
+    "external/mbedtls/src",
 ]
 
 

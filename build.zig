@@ -104,6 +104,7 @@ pub fn build(b: *std.Build) void {
     exe.root_module.addImport("paho_mqtt_embedded_c", board.module("paho_mqtt_embedded_c"));
     exe.root_module.addImport("picohttpparser", board.module("picohttpparser"));
     exe.root_module.addImport("flashdb", board.module("flashdb"));
+    exe.root_module.addImport("mbedtls", board.module("mbedtls"));
     exe.root_module.addOptions("build_options", build_options);
 
     exe.root_module.addObjectFile(b.path("external/picolibc/libc.a"));
@@ -246,6 +247,18 @@ pub fn build(b: *std.Build) void {
     const test_settings_step = b.step("test-settings", "Run FlashDB settings module host unit tests");
     test_settings_step.dependOn(&run_settings_tests.step);
 
+    const mbedtls_host_dep = b.dependency("mbedtls", .{
+        .target = b.graph.host,
+        .optimize = .Debug,
+    });
+    const mbedtls_tests = b.addTest(.{
+        .root_module = mbedtls_host_dep.module("mbedtls_tests"),
+    });
+    const run_mbedtls_tests = b.addRunArtifact(mbedtls_tests);
+
+    const test_mbedtls_step = b.step("test-mbedtls", "Run Mbed TLS package host unit tests");
+    test_mbedtls_step.dependOn(&run_mbedtls_tests.step);
+
     const test_step = b.step("test", "Run host unit tests");
     test_step.dependOn(&run_patcher_tests.step);
     test_step.dependOn(&run_fw_crc_tests.step);
@@ -253,6 +266,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_http_client_tests.step);
     test_step.dependOn(&run_flashdb_tests.step);
     test_step.dependOn(&run_settings_tests.step);
+    test_step.dependOn(&run_mbedtls_tests.step);
 
     // Just like flags, top level steps are also listed in the `--help` menu.
     //
