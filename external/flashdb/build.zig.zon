@@ -1,0 +1,7 @@
+.{
+    .name = .flashdb,
+    .version = "0.0.1",
+    .minimum_zig_version = "0.16.0",
+    .paths = .{""},
+    .fingerprint = 0x330d0c400c2f3f94,
+}
