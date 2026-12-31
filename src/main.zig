@@ -11,30 +11,71 @@ const sensor = @import("sensor.zig");
 const fw_crc = @import("fw_crc.zig");
 pub const partition = @import("partition.zig");
 
-/// Board-backed internal flash partition type (MCXE247 FTFC, 4 KB sector write-back cache).
-pub const FlashPartition = partition.Partition(
-    @TypeOf(board.internal_flash),
-    &board.internal_flash,
+/// Board-backed Program Flash partition type (MCXE247 PFlash, 4 KB sector write-back cache).
+pub const PFlashPartition = partition.Partition(
+    @TypeOf(board.pflash),
+    &board.pflash,
+    .{},
+);
+
+/// Board-backed Data Flash partition type (MCXE247 FlexNVM DFlash, 4 KB sector write-back cache).
+pub const DFlashPartition = partition.Partition(
+    @TypeOf(board.dflash),
+    &board.dflash,
     .{},
 );
 
 comptime {
-    _ = &FlashPartition.mount;
-    _ = &FlashPartition.unmount;
-    _ = &FlashPartition.open;
-    _ = &FlashPartition.openDesc;
-    _ = &FlashPartition.close;
-    _ = &FlashPartition.sync;
-    _ = &FlashPartition.tell;
-    _ = &FlashPartition.write;
-    _ = &FlashPartition.read;
-    _ = &FlashPartition.readEof;
-    _ = &FlashPartition.lseek;
-    _ = &FlashPartition.rewind;
-    _ = &FlashPartition.truncate;
-    _ = &FlashPartition.erase;
-    _ = &@TypeOf(board.internal_flash).verifyErase;
-    _ = &@TypeOf(board.internal_flash).verifyProgram;
+    _ = &PFlashPartition.mount;
+    _ = &PFlashPartition.unmount;
+    _ = &PFlashPartition.open;
+    _ = &PFlashPartition.openDesc;
+    _ = &PFlashPartition.close;
+    _ = &PFlashPartition.sync;
+    _ = &PFlashPartition.tell;
+    _ = &PFlashPartition.write;
+    _ = &PFlashPartition.read;
+    _ = &PFlashPartition.readEof;
+    _ = &PFlashPartition.lseek;
+    _ = &PFlashPartition.rewind;
+    _ = &PFlashPartition.truncate;
+    _ = &PFlashPartition.erase;
+
+    _ = &DFlashPartition.mount;
+    _ = &DFlashPartition.unmount;
+    _ = &DFlashPartition.open;
+    _ = &DFlashPartition.openDesc;
+    _ = &DFlashPartition.close;
+    _ = &DFlashPartition.sync;
+    _ = &DFlashPartition.write;
+    _ = &DFlashPartition.read;
+    _ = &DFlashPartition.erase;
+
+    _ = &@TypeOf(board.pflash).programSection;
+    _ = &@TypeOf(board.pflash).verifyErase;
+    _ = &@TypeOf(board.pflash).verifyProgram;
+    _ = &@TypeOf(board.pflash).getProtection;
+    _ = &@TypeOf(board.pflash).setProtection;
+
+    _ = &@TypeOf(board.dflash).programSection;
+    _ = &@TypeOf(board.dflash).verifyErase;
+    _ = &@TypeOf(board.dflash).verifyProgram;
+    _ = &@TypeOf(board.dflash).getProtection;
+    _ = &@TypeOf(board.dflash).setProtection;
+
+    _ = &@TypeOf(board.flexram).enable;
+    _ = &@TypeOf(board.flexram).write;
+    _ = &@TypeOf(board.flexram).read;
+
+    _ = &@TypeOf(board.eeprom).enable;
+    _ = &@TypeOf(board.eeprom).partition;
+    _ = &@TypeOf(board.eeprom).write;
+    _ = &@TypeOf(board.eeprom).read;
+    _ = &@TypeOf(board.eeprom).quickWriteEnable;
+    _ = &@TypeOf(board.eeprom).quickWriteStatus;
+    _ = &@TypeOf(board.eeprom).quickWriteRecover;
+    _ = &@TypeOf(board.eeprom).getProtection;
+    _ = &@TypeOf(board.eeprom).setProtection;
 }
 
 var jobQueue = rtx.JobQueue(

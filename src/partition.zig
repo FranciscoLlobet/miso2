@@ -139,7 +139,7 @@ fn validateFlashBackend(comptime FlashBackend: type) void {
 ///
 /// Typical usage:
 /// ```zig
-/// const Part = partition.Partition(@TypeOf(board.internal_flash), &board.internal_flash, .{});
+/// const Part = partition.Partition(@TypeOf(board.dflash), &board.dflash, .{});
 /// try Part.mount(&my_partitions);
 /// var f = try Part.open("ota", @intFromEnum(Part.fMode.create_always) | @intFromEnum(Part.fMode.write));
 /// defer f.close() catch {};

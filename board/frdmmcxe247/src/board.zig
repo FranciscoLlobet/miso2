@@ -65,7 +65,7 @@ pub fn initialize() void {
 
     system_rtc.start();
 
-    internal_flash.initialize() catch unreachable;
+    ftfc.initialize() catch unreachable;
     crc32.initialize() catch unreachable;
 
     runtime.hwJobQueue.initialize() catch unreachable;
@@ -271,7 +271,11 @@ pub var system_rtc = rtc.Rtc(
     0,
 ).default();
 
-pub var internal_flash = flash.Flash("INTERNAL_FLASH").default();
+pub var ftfc = flash.Ftfc("FTFC").default();
+pub var pflash = flash.PFlash(@TypeOf(ftfc), &ftfc, .{}).default();
+pub var dflash = flash.DFlash(@TypeOf(ftfc), &ftfc).default();
+pub var flexram = flash.FlexRam(@TypeOf(ftfc), &ftfc).default();
+pub var eeprom = flash.Eeprom(@TypeOf(ftfc), &ftfc).default();
 
 pub var crc32 = crc.Crc32(
     "CRC32",
