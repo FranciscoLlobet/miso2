@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 import shutil
 import sys
 from pathlib import Path
@@ -32,7 +33,7 @@ ZIG_FORMAT_TARGETS = [
 
 
 def _run_doit(c: Context, *args: str) -> None:
-    cmd = " ".join(["doit", *args])
+    cmd = shlex.join(["doit", *args])
     c.run(cmd, pty=sys.stdout.isatty())
 
 
@@ -48,6 +49,27 @@ def picolibc(c: Context, force: bool = False) -> None:
 def debug_build(c: Context) -> None:
     """Build Debug firmware into zig-out/bin/ (builds picolibc first if needed)."""
     _run_doit(c, "firmware:debug")
+
+
+@task(
+    name="debug-build-local",
+    help={
+        "port": "HTTP port for http_test_url (default: 80).",
+        "path": "HTTP path for http_test_url (default: /).",
+        "ip": "Override auto-detected LAN IPv4 address.",
+    },
+)
+def debug_build_local(
+    c: Context,
+    port: int = 80,
+    path: str = "/",
+    ip: str = "",
+) -> None:
+    """Build Debug firmware into zig-out/bin/ targeting this host's resolved LAN IP."""
+    args = ["debug-local", f"--port={port}", f"--path={path}"]
+    if ip:
+        args.append(f"--ip={ip}")
+    _run_doit(c, *args)
 
 
 @task(name="release-build")

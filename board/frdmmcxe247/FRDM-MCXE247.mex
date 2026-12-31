@@ -710,6 +710,16 @@
                   <data type="Version" maxValue="2.6.9">2.2.0</data>
                </feature>
             </dependency>
+            <dependency resourceType="SWComponent" resourceId="platform.drivers.crc" description="CRC Driver is not found in the toolchain/IDE project. The project will not compile!" problem_level="2" source="Peripherals">
+               <feature name="enabled" evaluation="equal">
+                  <data type="Boolean">true</data>
+               </feature>
+            </dependency>
+            <dependency resourceType="SWComponent" resourceId="platform.drivers.crc" description="An unsupported version of the CRC Driver in the toolchain/IDE project. Required: ${required_value}, actual: ${actual_value}. The project might not compile correctly." problem_level="1" source="Peripherals">
+               <feature name="version" evaluation="greaterOrEqual">
+                  <data type="Version" maxValue="2.1.99">2.0.1</data>
+               </feature>
+            </dependency>
             <dependency resourceType="Tool" resourceId="Clocks" description="The Clocks tool is required by the Peripherals tool, but it is disabled." problem_level="2" source="Peripherals">
                <feature name="enabled" evaluation="equal">
                   <data>true</data>
@@ -849,42 +859,6 @@
                         </struct>
                      </config_set>
                   </instance>
-                  <instance name="PDB0" uuid="7507f22e-de29-423c-8758-67143cca8d48" type="pdb" type_id="pdb_2.0.1" mode="general" peripheral="PDB0" enabled="false" comment="" custom_name_enabled="false" editing_lock="false">
-                     <config_set name="fsl_pdb" quick_selection="QuickSelection1">
-                        <struct name="clockConfig">
-                           <setting name="clockSource" value="BusInterfaceClock"/>
-                           <setting name="clockSourceFreq" value="ClocksTool_DefaultInit"/>
-                        </struct>
-                        <struct name="pdb_config">
-                           <setting name="loadValueMode" value="kPDB_LoadValueImmediately"/>
-                           <setting name="firstDivider" value="kPDB_PrescalerDivider1"/>
-                           <setting name="secondDivider" value="kPDB_DividerMultiplicationFactor1"/>
-                           <setting name="moduloValue_str" value=""/>
-                           <setting name="triggerInputSource" value="kPDB_TriggerSoftware"/>
-                           <setting name="initSWtrigger" value="false"/>
-                           <setting name="enableContinuousMode" value="false"/>
-                        </struct>
-                        <array name="pdb_adc_triggering_config"/>
-                        <array name="pdb_pulse_out_config"/>
-                        <struct name="pdb_delay_interrupt_config">
-                           <setting name="actionAfterDelay" value="noAction"/>
-                           <setting name="delayValue_str" value=""/>
-                        </struct>
-                        <struct name="pdb_interrupts_config">
-                           <set name="interrupt_sel">
-                              <selected/>
-                           </set>
-                           <setting name="enable_irq" value="false"/>
-                           <struct name="interrupt">
-                              <setting name="IRQn" value="PDB0_IRQn"/>
-                              <setting name="enable_interrrupt" value="enabled"/>
-                              <setting name="enable_priority" value="false"/>
-                              <setting name="priority" value="0"/>
-                              <setting name="enable_custom_name" value="false"/>
-                           </struct>
-                        </struct>
-                     </config_set>
-                  </instance>
                   <instance name="RTC" uuid="35d6ea17-0742-48b7-8885-292e29f73a24" type="rtc" type_id="rtc_2.4.0" mode="general" peripheral="RTC" enabled="true" comment="" custom_name_enabled="false" editing_lock="false">
                      <config_set name="fsl_rtc">
                         <struct name="clockConfig_t">
@@ -1007,6 +981,19 @@
                            <setting name="enable_priority" value="true"/>
                            <setting name="priority" value="5"/>
                            <setting name="enable_custom_name" value="false"/>
+                        </struct>
+                     </config_set>
+                  </instance>
+                  <instance name="CRC" uuid="ac0f7939-9ba3-4abb-9536-98862c84432f" type="crc" type_id="crc_2.0.1" mode="General" peripheral="CRC" enabled="true" comment="" custom_name_enabled="false" editing_lock="false">
+                     <config_set name="fsl_crc" quick_selection="crc32">
+                        <struct name="config">
+                           <setting name="polynomial" value="0x04c11db7"/>
+                           <setting name="seed" value="0"/>
+                           <setting name="reflectIn" value="true"/>
+                           <setting name="reflectOut" value="true"/>
+                           <setting name="complementChecksum" value="true"/>
+                           <setting name="crcBits" value="kCrcBits32"/>
+                           <setting name="crcResult" value="kCrcFinalChecksum"/>
                         </struct>
                      </config_set>
                   </instance>

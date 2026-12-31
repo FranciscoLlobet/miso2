@@ -462,6 +462,46 @@ static void GPIOD_init(void) {
 }
 
 /***********************************************************************************************************************
+ * CRC initialization code
+ **********************************************************************************************************************/
+/* clang-format off */
+/* TEXT BELOW IS USED AS SETTING FOR TOOLS *************************************
+instance:
+- name: 'CRC'
+- type: 'crc'
+- mode: 'General'
+- custom_name_enabled: 'false'
+- type_id: 'crc_2.0.1'
+- functional_group: 'BOARD_InitPeripherals'
+- peripheral: 'CRC'
+- config_sets:
+  - fsl_crc:
+    - config:
+      - polynomial: '0x04c11db7'
+      - seed: '0'
+      - reflectIn: 'true'
+      - reflectOut: 'true'
+      - complementChecksum: 'true'
+      - crcBits: 'kCrcBits32'
+      - crcResult: 'kCrcFinalChecksum'
+    - quick_selection: 'crc32'
+ * BE CAREFUL MODIFYING THIS COMMENT - IT IS YAML SETTINGS FOR TOOLS **********/
+/* clang-format on */
+const crc_config_t CRC_config = {
+  .polynomial = 0x4C11DB7UL,
+  .seed = 0UL,
+  .reflectIn = true,
+  .reflectOut = true,
+  .complementChecksum = true,
+  .crcBits = kCrcBits32,
+  .crcResult = kCrcFinalChecksum
+};
+
+static void CRC_init(void) {
+  CRC_Init(CRC_PERIPHERAL, &CRC_config);
+}
+
+/***********************************************************************************************************************
  * Initialization functions
  **********************************************************************************************************************/
 void BOARD_InitPeripherals(void)
@@ -474,6 +514,7 @@ void BOARD_InitPeripherals(void)
   LPI2C0_init();
   GPIOE_init();
   GPIOD_init();
+  CRC_init();
 }
 
 /***********************************************************************************************************************

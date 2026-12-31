@@ -22,6 +22,7 @@
 #include "fsl_gpio.h"
 #include "fsl_rtc.h"
 #include "fsl_lpi2c.h"
+#include "fsl_crc.h"
 
 #if defined(__cplusplus)
 extern "C" {
@@ -100,6 +101,8 @@ extern "C" {
 #define GPIOD_IRQ_PRIORITY 5
 /* GPIOD interrupt handler identifier. */
 #define GPIOD_IRQHANDLER PORTD_IRQHandler
+/* CRC base */
+#define CRC_PERIPHERAL CRC
 
 /***********************************************************************************************************************
  * Global variables
@@ -108,6 +111,7 @@ extern const lpuart_config_t LPUART2_config;
 /* RTC configuration */
 extern const rtc_config_t RTC_config;
 extern const lpi2c_master_config_t LPI2C0_masterConfig;
+extern const crc_config_t CRC_config;
 
 /***********************************************************************************************************************
  * Initialization functions

@@ -13,6 +13,13 @@ pub const accel = @import("accel.zig");
 pub const mag = @import("mag.zig");
 
 pub const gpio = @import("gpio.zig");
+pub const flash = @import("flash.zig");
+pub const crc = @import("crc.zig");
+pub const fal_port = @import("fal_port.zig");
+
+comptime {
+    fal_port.link();
+}
 
 pub fn initPreKernel() void {
     // BOARD init from MEX file
@@ -62,6 +69,9 @@ pub fn initialize() void {
     magnetometer.initialize() catch {};
 
     system_rtc.start();
+
+    ftfc.initialize() catch unreachable;
+    crc32.initialize() catch unreachable;
 
     runtime.hwJobQueue.initialize() catch unreachable;
 }
@@ -264,4 +274,15 @@ export const stdin = &__stdio;
 pub var system_rtc = rtc.Rtc(
     c.RTC_PERIPHERAL,
     0,
+).default();
+
+pub var ftfc = flash.Ftfc("FTFC").default();
+pub var pflash = flash.PFlash(@TypeOf(ftfc), &ftfc, .{}).default();
+pub var dflash = flash.DFlash(@TypeOf(ftfc), &ftfc).default();
+pub var flexram = flash.FlexRam(@TypeOf(ftfc), &ftfc).default();
+pub var eeprom = flash.Eeprom(@TypeOf(ftfc), &ftfc).default();
+
+pub var crc32 = crc.Crc32(
+    "CRC32",
+    c.CRC_PERIPHERAL,
 ).default();

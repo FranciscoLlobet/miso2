@@ -19,10 +19,17 @@ pub const flash_size: u32 = 0x0018_0000;
 /// (0x10) + `.fw_meta` (0x30).
 pub const min_fw_length: u32 = 0x0000_0440;
 
+/// Standard IEEE 802.3 CRC-32 known-answer test vector and expected digest.
+/// Verified before accepting a `0x00000000` compensating CRC result so a
+/// stuck-at-zero or unclocked hardware CRC peripheral cannot falsely pass.
+pub const kat_input = "123456789";
+pub const kat_expected: u32 = 0xCBF4_3926;
+
 pub const Status = enum {
     pass,
     invalid_length,
     crc_mismatch,
+    hw_error,
 };
 
 pub const Report = struct {
@@ -85,9 +92,61 @@ pub fn verifySlice(
     };
 }
 
+/// Verify an in-memory firmware image slice using a hardware (or mock) CRC-32
+/// device providing `hash([]const u8) !u32` and `hashSlices([]const []const u8) !u32`.
+pub fn verifySliceWith(
+    crc_dev: anytype,
+    image: []const u8,
+    fw_length: u32,
+    crc_word: u32,
+    min_len: u32,
+    max_len: u32,
+) Report {
+    if (!isValidLength(fw_length, min_len, max_len) or fw_length > image.len) {
+        return .{
+            .status = .invalid_length,
+            .fw_length = fw_length,
+            .crc_word = crc_word,
+            .computed_crc = 0xFFFF_FFFF,
+        };
+    }
+
+    const kat = crc_dev.hash(kat_input) catch {
+        return .{
+            .status = .hw_error,
+            .fw_length = fw_length,
+            .crc_word = crc_word,
+            .computed_crc = 0xFFFF_FFFF,
+        };
+    };
+    if (kat != kat_expected) {
+        return .{
+            .status = .hw_error,
+            .fw_length = fw_length,
+            .crc_word = crc_word,
+            .computed_crc = kat,
+        };
+    }
+
+    const computed = crc_dev.hashSlices(&.{image[0..fw_length]}) catch {
+        return .{
+            .status = .hw_error,
+            .fw_length = fw_length,
+            .crc_word = crc_word,
+            .computed_crc = 0xFFFF_FFFF,
+        };
+    };
+    return .{
+        .status = if (computed == 0) .pass else .crc_mismatch,
+        .fw_length = fw_length,
+        .crc_word = crc_word,
+        .computed_crc = computed,
+    };
+}
+
 /// Perform the on-target startup CRC-32 self-check over internal flash
-/// `0x00000000 .. __fw_length`.
-pub fn selfTest() Report {
+/// `0x00000000 .. __fw_length` using the hardware CRC-32 peripheral `crc_dev`.
+pub fn selfTest(crc_dev: anytype) Report {
     const fw_len = readFwLength();
     const crc_word = readFwCrc32();
 
@@ -100,21 +159,45 @@ pub fn selfTest() Report {
         };
     }
 
+    // Known-answer check guards against a stuck-at-zero or uninitialized CRC block.
+    const kat = crc_dev.hash(kat_input) catch {
+        return .{
+            .status = .hw_error,
+            .fw_length = fw_len,
+            .crc_word = crc_word,
+            .computed_crc = 0xFFFF_FFFF,
+        };
+    };
+    if (kat != kat_expected) {
+        return .{
+            .status = .hw_error,
+            .fw_length = fw_len,
+            .crc_word = crc_word,
+            .computed_crc = kat,
+        };
+    }
+
     // Address 0x00000000 requires `allowzero` in Zig; copy the initial 64 bytes
-    // into a stack buffer and stream the remaining contiguous flash directly.
+    // into a stack buffer and feed both segments in a single hardware CRC pass.
     const base: [*]allowzero const u8 = @ptrFromInt(flash_base);
     var head: [64]u8 = undefined;
     for (&head, 0..) |*dst, i| {
         dst.* = base[i];
     }
 
-    var hasher = std.hash.Crc32.init();
-    hasher.update(&head);
-
     const rest: [*]const u8 = @ptrFromInt(flash_base + head.len);
-    hasher.update(rest[0 .. fw_len - head.len]);
+    const computed = crc_dev.hashSlices(&.{
+        &head,
+        rest[0 .. fw_len - head.len],
+    }) catch {
+        return .{
+            .status = .hw_error,
+            .fw_length = fw_len,
+            .crc_word = crc_word,
+            .computed_crc = 0xFFFF_FFFF,
+        };
+    };
 
-    const computed = hasher.final();
     return .{
         .status = if (computed == 0) .pass else .crc_mismatch,
         .fw_length = fw_len,
@@ -164,4 +247,60 @@ test "verifySlice detects valid, corrupt, and out-of-bounds images" {
     // Reject unpatched 0xFFFFFFFF length.
     const bad_len_report = verifySlice(&img, 0xFFFF_FFFF, 0xFFFF_FFFF, min_fw_length, flash_size);
     try testing.expectEqual(Status.invalid_length, bad_len_report.status);
+}
+
+test "verifySliceWith exercises hardware CRC backend and catches stuck-at-zero HW" {
+    const MockCrc = struct {
+        mode: enum { normal, stuck_zero, fail_error } = .normal,
+
+        pub fn hash(self: *@This(), data: []const u8) error{hw_fault}!u32 {
+            return switch (self.mode) {
+                .normal => std.hash.Crc32.hash(data),
+                .stuck_zero => 0,
+                .fail_error => error.hw_fault,
+            };
+        }
+
+        pub fn hashSlices(self: *@This(), slices: []const []const u8) error{hw_fault}!u32 {
+            return switch (self.mode) {
+                .normal => blk: {
+                    var h = std.hash.Crc32.init();
+                    for (slices) |s| h.update(s);
+                    break :blk h.final();
+                },
+                .stuck_zero => 0,
+                .fail_error => error.hw_fault,
+            };
+        }
+    };
+
+    var img: [0x480]u8 = undefined;
+    for (&img, 0..) |*b, i| b.* = @truncate(i *% 17 +% 3);
+
+    const fw_len: u32 = img.len;
+    std.mem.writeInt(u32, img[0x410..][0..4], fw_len, .little);
+    const crc_word = std.hash.Crc32.hash(img[0 .. img.len - 4]) ^ 0x6DD9_0A9D;
+    std.mem.writeInt(u32, img[img.len - 4 ..][0..4], crc_word, .little);
+
+    var mock: MockCrc = .{ .mode = .normal };
+    const pass_report = verifySliceWith(&mock, &img, fw_len, crc_word, min_fw_length, flash_size);
+    try testing.expectEqual(Status.pass, pass_report.status);
+    try testing.expectEqual(@as(u32, 0), pass_report.computed_crc);
+
+    // Stuck-at-zero peripheral must NOT falsely pass.
+    mock.mode = .stuck_zero;
+    const stuck_report = verifySliceWith(&mock, &img, fw_len, crc_word, min_fw_length, flash_size);
+    try testing.expectEqual(Status.hw_error, stuck_report.status);
+
+    // Hardware driver error must report hw_error.
+    mock.mode = .fail_error;
+    const err_report = verifySliceWith(&mock, &img, fw_len, crc_word, min_fw_length, flash_size);
+    try testing.expectEqual(Status.hw_error, err_report.status);
+
+    // Single-bit corruption is detected as crc_mismatch.
+    mock.mode = .normal;
+    img[0x440] ^= 0x80;
+    const mismatch_report = verifySliceWith(&mock, &img, fw_len, crc_word, min_fw_length, flash_size);
+    try testing.expectEqual(Status.crc_mismatch, mismatch_report.status);
+    try testing.expect(mismatch_report.computed_crc != 0);
 }

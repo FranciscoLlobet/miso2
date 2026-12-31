@@ -44,6 +44,12 @@ pub fn build(b: *std.Build) void {
             "sim/fsl_sim.c",
             "rtc/fsl_rtc.c",
             "lpi2c/fsl_lpi2c.c",
+            "flash/fsl_ftfx_controller.c",
+            "flash/fsl_ftfx_flash.c",
+            "flash/fsl_ftfx_cache.c",
+            "flash/fsl_ftfx_flexnvm.c",
+            "cache/lmem/fsl_cache.c",
+            "crc/fsl_crc.c",
         },
         .root = b.path("mcuxsdk-core/drivers"),
         .flags = &.{
@@ -64,6 +70,9 @@ pub fn build(b: *std.Build) void {
     lib.root_module.addIncludePath(b.path("mcuxsdk-core/drivers/sim"));
     lib.root_module.addIncludePath(b.path("mcuxsdk-core/drivers/rtc"));
     lib.root_module.addIncludePath(b.path("mcuxsdk-core/drivers/lpi2c"));
+    lib.root_module.addIncludePath(b.path("mcuxsdk-core/drivers/flash"));
+    lib.root_module.addIncludePath(b.path("mcuxsdk-core/drivers/cache/lmem"));
+    lib.root_module.addIncludePath(b.path("mcuxsdk-core/drivers/crc"));
     lib.root_module.addIncludePath(b.path("../picolibc/include"));
     lib.root_module.addIncludePath(b.path("../mcux-devices-mcx/mcux-devices-mcx/MCXE/MCXE247"));
     lib.root_module.addIncludePath(b.path("../mcux-devices-mcx/mcux-devices-mcx/MCXE/periph0"));
@@ -117,6 +126,21 @@ pub fn build(b: *std.Build) void {
     );
     lib.installHeadersDirectory(
         b.path("mcuxsdk-core/drivers/lpi2c"),
+        "mcuxsdk-core/include",
+        .{ .include_extensions = &.{".h"} },
+    );
+    lib.installHeadersDirectory(
+        b.path("mcuxsdk-core/drivers/flash"),
+        "mcuxsdk-core/include",
+        .{ .include_extensions = &.{".h"} },
+    );
+    lib.installHeadersDirectory(
+        b.path("mcuxsdk-core/drivers/cache/lmem"),
+        "mcuxsdk-core/include",
+        .{ .include_extensions = &.{".h"} },
+    );
+    lib.installHeadersDirectory(
+        b.path("mcuxsdk-core/drivers/crc"),
         "mcuxsdk-core/include",
         .{ .include_extensions = &.{".h"} },
     );

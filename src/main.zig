@@ -9,6 +9,75 @@ const mqtt = @import("mqtt.zig");
 const http = @import("http.zig");
 const sensor = @import("sensor.zig");
 const fw_crc = @import("fw_crc.zig");
+const settings = @import("settings.zig");
+pub const partition = @import("partition.zig");
+
+/// Board-backed Program Flash partition type (MCXE247 PFlash, 4 KB sector write-back cache).
+pub const PFlashPartition = partition.Partition(
+    @TypeOf(board.pflash),
+    &board.pflash,
+    .{},
+);
+
+/// Board-backed Data Flash partition type (MCXE247 FlexNVM DFlash, 4 KB sector write-back cache).
+pub const DFlashPartition = partition.Partition(
+    @TypeOf(board.dflash),
+    &board.dflash,
+    .{},
+);
+
+comptime {
+    _ = &PFlashPartition.mount;
+    _ = &PFlashPartition.unmount;
+    _ = &PFlashPartition.open;
+    _ = &PFlashPartition.openDesc;
+    _ = &PFlashPartition.close;
+    _ = &PFlashPartition.sync;
+    _ = &PFlashPartition.tell;
+    _ = &PFlashPartition.write;
+    _ = &PFlashPartition.read;
+    _ = &PFlashPartition.readEof;
+    _ = &PFlashPartition.lseek;
+    _ = &PFlashPartition.rewind;
+    _ = &PFlashPartition.truncate;
+    _ = &PFlashPartition.erase;
+
+    _ = &DFlashPartition.mount;
+    _ = &DFlashPartition.unmount;
+    _ = &DFlashPartition.open;
+    _ = &DFlashPartition.openDesc;
+    _ = &DFlashPartition.close;
+    _ = &DFlashPartition.sync;
+    _ = &DFlashPartition.write;
+    _ = &DFlashPartition.read;
+    _ = &DFlashPartition.erase;
+
+    _ = &@TypeOf(board.pflash).programSection;
+    _ = &@TypeOf(board.pflash).verifyErase;
+    _ = &@TypeOf(board.pflash).verifyProgram;
+    _ = &@TypeOf(board.pflash).getProtection;
+    _ = &@TypeOf(board.pflash).setProtection;
+
+    _ = &@TypeOf(board.dflash).programSection;
+    _ = &@TypeOf(board.dflash).verifyErase;
+    _ = &@TypeOf(board.dflash).verifyProgram;
+    _ = &@TypeOf(board.dflash).getProtection;
+    _ = &@TypeOf(board.dflash).setProtection;
+
+    _ = &@TypeOf(board.flexram).enable;
+    _ = &@TypeOf(board.flexram).write;
+    _ = &@TypeOf(board.flexram).read;
+
+    _ = &@TypeOf(board.eeprom).enable;
+    _ = &@TypeOf(board.eeprom).partition;
+    _ = &@TypeOf(board.eeprom).write;
+    _ = &@TypeOf(board.eeprom).read;
+    _ = &@TypeOf(board.eeprom).quickWriteEnable;
+    _ = &@TypeOf(board.eeprom).quickWriteStatus;
+    _ = &@TypeOf(board.eeprom).quickWriteRecover;
+    _ = &@TypeOf(board.eeprom).getProtection;
+    _ = &@TypeOf(board.eeprom).setProtection;
+}
 
 var jobQueue = rtx.JobQueue(
     rtx.JobMsg(anyopaque),
@@ -34,9 +103,14 @@ var httpClient: http.HttpClient(
 
 const mainRunType = struct {
     const main_event_wait_period: u32 = 1000;
-    const ntp_uri: std.Uri = std.Uri.parse("ntp://pool.ntp.org:123") catch unreachable;
-    const mqtt_uri: std.Uri = std.Uri.parse("mqtt://broker.emqx.io:1883") catch unreachable;
     const http_test_uri: std.Uri = std.Uri.parse(build_options.http_test_url) catch unreachable;
+
+    sntp_uri_buf: [settings.max_uri_len]u8,
+    sntp_uri: std.Uri,
+    mqtt_uri_buf: [settings.max_uri_len]u8,
+    mqtt_uri: std.Uri,
+    mqtt_client_id_buf: [settings.max_client_id_len]u8,
+    mqtt_client_id: []const u8,
 
     thread: rtx.StaticThread(
         @This(),
@@ -290,8 +364,34 @@ const mainRunType = struct {
 
         board.lpuart2.write("MISO2 starting\r\n") catch {};
 
-        // Startup firmware integrity self-check (IEEE 802.3 CRC-32 over 0x00000000..__fw_length)
-        const crc_report = fw_crc.selfTest();
+        // Initialize FlashDB settings partition (auto-formats & seeds defaults on blank flash)
+        self.?.sntp_uri = std.Uri.parse(settings.Defaults.sntp_uri) catch unreachable;
+        self.?.mqtt_uri = std.Uri.parse(settings.Defaults.mqtt_uri) catch unreachable;
+        self.?.mqtt_client_id = settings.Defaults.mqtt_client_id;
+
+        if (settings.init()) |init_status| {
+            const boot_cnt = settings.incrementBootCount() catch 0;
+            if (settings.getSntpUri(&self.?.sntp_uri_buf)) |uri| {
+                self.?.sntp_uri = uri;
+            } else |_| {}
+            if (settings.getMqttUri(&self.?.mqtt_uri_buf)) |uri| {
+                self.?.mqtt_uri = uri;
+            } else |_| {}
+            if (settings.getMqttClientId(&self.?.mqtt_client_id_buf)) |cid| {
+                self.?.mqtt_client_id = cid;
+            } else |_| {}
+
+            _ = board.c.printf(
+                "Settings ready (%s, boot=%u)\r\n",
+                @tagName(init_status).ptr,
+                boot_cnt,
+            );
+        } else |err| {
+            _ = board.c.printf("Settings init FAIL (%s); using compile-time defaults\r\n", @errorName(err).ptr);
+        }
+
+        // Startup firmware integrity self-check (hardware IEEE 802.3 CRC-32 over 0x00000000..__fw_length)
+        const crc_report = fw_crc.selfTest(&board.crc32);
         switch (crc_report.status) {
             .pass => {
                 _ = board.c.printf(
@@ -301,7 +401,7 @@ const mainRunType = struct {
                     crc_report.computed_crc,
                 );
             },
-            .invalid_length, .crc_mismatch => {
+            .invalid_length, .crc_mismatch, .hw_error => {
                 _ = board.c.printf(
                     "FW CRC-32 self-test FAIL (%s: len=0x%08x, crc=0x%08x, check=0x%08x)\r\n",
                     @tagName(crc_report.status).ptr,
@@ -439,8 +539,8 @@ const mainRunType = struct {
                         self.?.mainState.ntp_acquired = true;
 
                         mqtt.service.start(
-                            &mqtt_uri,
-                            "miso2",
+                            &self.?.mqtt_uri,
+                            self.?.mqtt_client_id,
                             .osPriorityNormal,
                         ) catch unreachable;
                     }
@@ -450,7 +550,7 @@ const mainRunType = struct {
 
                 // NTP Timer trigger
                 if (0 != (flags & @intFromEnum(mainEvents.trigger_ntp))) {
-                    self.?.process_ntp_trigger(&ntp_uri) catch unreachable;
+                    self.?.process_ntp_trigger(&self.?.sntp_uri) catch unreachable;
                 }
 
                 // DHCP is up
