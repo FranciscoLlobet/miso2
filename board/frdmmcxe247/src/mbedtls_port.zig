@@ -236,6 +236,13 @@ pub fn setHardwareEntropyFn(cb: ?mbedtls.HardwareEntropyFn) void {
     hw_entropy_cb = cb;
 }
 
+// Direct builtin SHA-256 entry point (compiled at -O2 in libmbedtls.a).
+// Used by the bring-up entropy conditioner instead of Zig std.crypto Sha256
+// because mbedtls_platform_get_entropy() runs during psa_crypto_init() before
+// the PSA Crypto subsystem is active, and reusing the C SHA-256 avoids linking
+// a duplicate ~16 KiB Zig SHA-256 implementation in Debug builds.
+extern fn mbedtls_sha256(input: [*]const u8, ilen: usize, output: *[32]u8, is224: c_int) callconv(.c) c_int;
+
 /// Software-whitened hardware-jitter collector used until MCXE247 FlexNVM CSEc
 /// partitioning (`DEPART = 0x04`) is provisioned for hardware `CSEC_CMD_RND`.
 fn collectBringupEntropy(out: []u8) void {
@@ -244,9 +251,6 @@ fn collectBringupEntropy(out: []u8) void {
 
     var written: usize = 0;
     while (written < out.len) {
-        var hasher = std.crypto.hash.sha2.Sha256.init(.{});
-        hasher.update(&entropy_state);
-
         // Mix 128-bit chip-unique SIM UID, DWT cycle counter, SysTick current value,
         // 32.768 kHz RTC prescaler/seconds, RTX5 tick count, and monotonic counter.
         entropy_counter +%= 1;
@@ -263,19 +267,25 @@ fn collectBringupEntropy(out: []u8) void {
             @truncate(entropy_counter),
             @truncate(entropy_counter >> 32),
         };
-        hasher.update(std.mem.asBytes(&words));
+        const word_bytes = std.mem.asBytes(&words);
+
+        var seed_in: [32 + word_bytes.len]u8 = undefined;
+        @memcpy(seed_in[0..32], &entropy_state);
+        @memcpy(seed_in[32..], word_bytes);
 
         var block: [32]u8 = undefined;
-        hasher.final(&block);
+        _ = mbedtls_sha256(&seed_in, seed_in.len, &block, 0);
 
         // Update chaining state separately from output for backtracking resistance.
-        var next_hasher = std.crypto.hash.sha2.Sha256.init(.{});
-        next_hasher.update(&block);
-        next_hasher.update(&entropy_state);
-        next_hasher.final(&entropy_state);
+        var next_in: [64]u8 = undefined;
+        @memcpy(next_in[0..32], &block);
+        @memcpy(next_in[32..64], &entropy_state);
+        _ = mbedtls_sha256(&next_in, next_in.len, &entropy_state, 0);
 
         const chunk = @min(out.len - written, block.len);
         @memcpy(out[written .. written + chunk], block[0..chunk]);
+        mbedtls.zeroize(&seed_in);
+        mbedtls.zeroize(&next_in);
         mbedtls.zeroize(&block);
         written += chunk;
     }

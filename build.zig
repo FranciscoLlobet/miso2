@@ -112,6 +112,13 @@ pub fn build(b: *std.Build) void {
     // Link against the board library (contains startup code, clock config, pin mux, system init)
     exe.root_module.linkLibrary(board.artifact("board"));
 
+    // Enable linker section GC in all build modes (including Debug) so unused
+    // compiler_rt and C library functions compiled with -ffunction-sections /
+    // -fdata-sections do not bloat MCXE247 Flash while preserving full DWARF debug info.
+    exe.link_function_sections = true;
+    exe.link_data_sections = true;
+    exe.link_gc_sections = true;
+
     exe.setLinkerScript(b.path("board/frdmmcxe247/linker/MCXE247_flash.ld"));
 
     // Host-side ELF patcher that embeds __fw_length and compensating __fw_crc32
