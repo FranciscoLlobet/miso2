@@ -104,6 +104,7 @@ def _build_debug_local(ip: str, port: int, path: str) -> None:
             "--prefix",
             "zig-out",
             f"-Dhttp_test_url={url}",
+            *_fw_pub_key_zig_arg(),
         ],
         check=True,
     )
@@ -115,6 +116,18 @@ DOIT_CONFIG = {
 
 PICOLIBC_ROOT = REPO_ROOT / "external" / "picolibc"
 PICOLIBC_BUILD_DIR = PICOLIBC_ROOT / "picolibc" / "build-miso-rtx"
+
+KEY_DIR = REPO_ROOT / "keys"
+FW_PRIV_KEY = KEY_DIR / "fw_private_key.pem"
+FW_PUB_KEY_PEM = KEY_DIR / "fw_public_key.pem"
+FW_PUB_KEY_DER = KEY_DIR / "fw_public_key.der"
+FW_PUB_KEY_B64 = KEY_DIR / "fw_public_key.b64"
+
+
+def _fw_pub_key_zig_arg() -> list[str]:
+    if FW_PUB_KEY_DER.is_file():
+        return [f"-Dfw_signing_pub_key={FW_PUB_KEY_DER.relative_to(REPO_ROOT)}"]
+    return []
 
 
 def _clean_picolibc() -> None:
@@ -146,17 +159,50 @@ def task_picolibc():
     }
 
 
+def task_fw_public_key():
+    """Derive PEM, DER, and Base64 public keys from keys/fw_private_key.pem via OpenSSL."""
+    return {
+        "file_dep": [str(FW_PRIV_KEY)],
+        "targets": [
+            str(FW_PUB_KEY_PEM),
+            str(FW_PUB_KEY_DER),
+            str(FW_PUB_KEY_B64),
+        ],
+        "actions": [
+            f"openssl ec -in {FW_PRIV_KEY} -pubout -out {FW_PUB_KEY_PEM}",
+            f"openssl ec -in {FW_PRIV_KEY} -pubout -outform DER -out {FW_PUB_KEY_DER}",
+            f"openssl base64 -A -in {FW_PUB_KEY_DER} -out {FW_PUB_KEY_B64}",
+        ],
+        "clean": True,
+    }
+
+
+def _build_firmware_variant(optimize: str, prefix: str) -> None:
+    cmd = [
+        "python-zig",
+        "build",
+        f"-Doptimize={optimize}",
+        "--prefix",
+        prefix,
+        *_fw_pub_key_zig_arg(),
+    ]
+    subprocess.run(cmd, check=True)
+
+
 def task_firmware():
-    """Build MISO2 firmware ELF and Intel HEX images (depends on picolibc)."""
+    """Build MISO2 firmware ELF and Intel HEX images (depends on picolibc and optional signing public key)."""
     variants = {
         "debug": ("Debug", "zig-out"),
         "release": ("ReleaseSafe", "zig-out/release"),
     }
+    deps = ["picolibc"]
+    if FW_PRIV_KEY.is_file():
+        deps.append("fw_public_key")
     for name, (optimize, prefix) in variants.items():
         yield {
             "name": name,
-            "task_dep": ["picolibc"],
-            "actions": [f"python-zig build -Doptimize={optimize} --prefix {prefix}"],
+            "task_dep": deps,
+            "actions": [(_build_firmware_variant, [optimize, prefix])],
             "targets": [
                 f"{prefix}/bin/miso2.elf",
                 f"{prefix}/bin/miso2.hex",

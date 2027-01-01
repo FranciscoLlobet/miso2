@@ -10,6 +10,8 @@ from pathlib import Path
 from invoke import Context, task
 
 REPO_ROOT = Path(__file__).resolve().parent
+KEY_DIR = REPO_ROOT / "keys"
+FW_PRIV_KEY = KEY_DIR / "fw_private_key.pem"
 
 ZIG_FORMAT_TARGETS = [
     "build.zig",
@@ -152,6 +154,34 @@ def clean(c: Context, all: bool = False) -> None:
     for db_file in REPO_ROOT.glob(".doit.db*"):
         db_file.unlink()
         print(f"Removed {db_file.name}")
+
+
+@task(
+    name="private-key",
+    help={
+        "force": "Overwrite an existing keys/fw_private_key.pem (WARNING: replaces signing identity).",
+    },
+)
+def private_key(c: Context, force: bool = False) -> None:
+    """Generate a NIST P-256 (prime256v1) firmware signing private key and derive public keys."""
+    KEY_DIR.mkdir(parents=True, exist_ok=True)
+    if FW_PRIV_KEY.exists() and not force:
+        print(f"Private key already exists at {FW_PRIV_KEY.relative_to(REPO_ROOT)} (pass --force to overwrite).")
+    else:
+        c.run(f"openssl ecparam -genkey -name prime256v1 -noout -out {shlex.quote(str(FW_PRIV_KEY))}")
+        FW_PRIV_KEY.chmod(0o600)
+        print(f"Generated P-256 firmware signing key at {FW_PRIV_KEY.relative_to(REPO_ROOT)}")
+    _run_doit(c, "fw_public_key")
+
+
+@task(name="public-key")
+def public_key(c: Context) -> None:
+    """Derive PEM, DER, and Base64 public keys from keys/fw_private_key.pem."""
+    if not FW_PRIV_KEY.exists():
+        raise SystemExit(
+            f"Missing {FW_PRIV_KEY.relative_to(REPO_ROOT)}. Run `uv run inv private-key` first."
+        )
+    _run_doit(c, "fw_public_key")
 
 
 @task

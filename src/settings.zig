@@ -61,6 +61,9 @@ pub const Keys = struct {
     pub const ec_priv_key: [*:0]const u8 = "ec_priv_key";
     /// Raw 65-byte uncompressed SEC1 NIST P-256 device public point (`0x04 || X || Y`).
     pub const ec_pub_key: [*:0]const u8 = "ec_pub_key";
+    /// Optional runtime 91-byte P-256 SPKI DER firmware verification public key managed by `fw_key.zig`
+    /// (overrides or supplements the compile-time embedded bootstrap public key).
+    pub const fw_pub_key: [*:0]const u8 = "fw_pub_key";
 };
 
 /// Factory default values used when initializing a fresh/blank partition or

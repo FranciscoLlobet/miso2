@@ -1,5 +1,101 @@
 const std = @import("std");
 
+const p256_spki_prefix = [_]u8{
+    0x30, 0x59,
+    0x30, 0x13,
+    0x06, 0x07,
+    0x2a, 0x86,
+    0x48, 0xce,
+    0x3d, 0x02,
+    0x01, 0x06,
+    0x08, 0x2a,
+    0x86, 0x48,
+    0xce, 0x3d,
+    0x03, 0x01,
+    0x07, 0x03,
+    0x42, 0x00,
+};
+const p256_spki_der_len: usize = p256_spki_prefix.len + 65;
+
+/// Parse and validate a NIST P-256 SubjectPublicKeyInfo public key from raw DER (91 B),
+/// PEM (`-----BEGIN PUBLIC KEY-----`), or raw Base64 text. Panics on invalid or private keys.
+fn parseP256SpkiDer(allocator: std.mem.Allocator, raw: []const u8, path_label: []const u8) []const u8 {
+    if (raw.len == p256_spki_der_len and
+        std.mem.eql(u8, raw[0..p256_spki_prefix.len], &p256_spki_prefix) and
+        raw[p256_spki_prefix.len] == 0x04)
+    {
+        return allocator.dupe(u8, raw) catch @panic("OOM");
+    }
+
+    // Reject PEM private keys explicitly to prevent accidental secret embedding.
+    if (std.mem.indexOf(u8, raw, "PRIVATE KEY") != null) {
+        std.debug.panic("fw_signing_pub_key '{s}' appears to be a PRIVATE key; pass a PUBLIC key instead", .{path_label});
+    }
+
+    // Extract Base64 body from PEM if markers are present, otherwise treat entire file as Base64.
+    const body: []const u8 = blk: {
+        const begin_marker = "-----BEGIN PUBLIC KEY-----";
+        const end_marker = "-----END PUBLIC KEY-----";
+        if (std.mem.indexOf(u8, raw, begin_marker)) |start| {
+            const body_start = start + begin_marker.len;
+            const end = std.mem.indexOfPos(u8, raw, body_start, end_marker) orelse
+                std.debug.panic("fw_signing_pub_key '{s}': missing PEM END PUBLIC KEY marker", .{path_label});
+            break :blk raw[body_start..end];
+        }
+        break :blk raw;
+    };
+
+    var clean: [256]u8 = undefined;
+    var clean_len: usize = 0;
+    for (body) |ch| {
+        if (ch == ' ' or ch == '\t' or ch == '\r' or ch == '\n') continue;
+        if (clean_len >= clean.len) {
+            std.debug.panic("fw_signing_pub_key '{s}': Base64 content too large for P-256 SPKI", .{path_label});
+        }
+        clean[clean_len] = ch;
+        clean_len += 1;
+    }
+
+    const decoded_len = std.base64.standard.Decoder.calcSizeForSlice(clean[0..clean_len]) catch
+        std.debug.panic("fw_signing_pub_key '{s}': invalid Base64 or DER public key", .{path_label});
+    if (decoded_len != p256_spki_der_len) {
+        std.debug.panic("fw_signing_pub_key '{s}': decoded length {d} != {d} bytes (expected NIST P-256 SPKI DER)", .{ path_label, decoded_len, p256_spki_der_len });
+    }
+
+    const der = allocator.alloc(u8, p256_spki_der_len) catch @panic("OOM");
+    std.base64.standard.Decoder.decode(der, clean[0..clean_len]) catch
+        std.debug.panic("fw_signing_pub_key '{s}': failed to decode Base64 public key", .{path_label});
+
+    if (!std.mem.eql(u8, der[0..p256_spki_prefix.len], &p256_spki_prefix) or der[p256_spki_prefix.len] != 0x04) {
+        std.debug.panic("fw_signing_pub_key '{s}': not a valid uncompressed NIST P-256 SubjectPublicKeyInfo public key", .{path_label});
+    }
+    return der;
+}
+
+fn loadBootstrapFwPubKey(b: *std.Build, explicit_path: ?[]const u8) []const u8 {
+    if (explicit_path) |path| {
+        if (path.len == 0) return &.{};
+        const raw = b.build_root.handle.readFileAlloc(b.graph.io, path, b.allocator, .limited(4096)) catch |err| {
+            std.debug.panic("failed to read -Dfw_signing_pub_key='{s}': {s}", .{ path, @errorName(err) });
+        };
+        return parseP256SpkiDer(b.allocator, raw, path);
+    }
+
+    // Auto-embed keys/fw_public_key.{der,pem,b64} if generated locally (e.g. via `uv run inv private-key`).
+    const default_candidates = [_][]const u8{
+        "keys/fw_public_key.der",
+        "keys/fw_public_key.pem",
+        "keys/fw_public_key.b64",
+    };
+    for (default_candidates) |candidate| {
+        if (b.build_root.handle.readFileAlloc(b.graph.io, candidate, b.allocator, .limited(4096))) |raw| {
+            return parseP256SpkiDer(b.allocator, raw, candidate);
+        } else |_| {}
+    }
+
+    return &.{};
+}
+
 // Although this function looks imperative, it does not perform the build
 // directly and instead it mutates the build graph (`b`) that will be then
 // executed by an external runner. The functions in `std.Build` implement a DSL
@@ -26,9 +122,16 @@ pub fn build(b: *std.Build) void {
         "http_test_url",
         "Target URL for the startup HTTP HEAD test (default: http://192.168.16.158:80/)",
     ) orelse "http://192.168.16.158:80/";
+    const fw_signing_pub_key_opt = b.option(
+        []const u8,
+        "fw_signing_pub_key",
+        "Path to P-256 firmware verification public key (.der, .pem, or .b64) to embed for bootstrapping (auto-detects keys/fw_public_key.{der,pem,b64} if present)",
+    );
+    const fw_signing_pub_key_der = loadBootstrapFwPubKey(b, fw_signing_pub_key_opt);
 
     const build_options = b.addOptions();
     build_options.addOption([]const u8, "http_test_url", http_test_url);
+    build_options.addOption([]const u8, "fw_signing_pub_key_der", fw_signing_pub_key_der);
     // It's also possible to define more custom flags to toggle optional features
     // of this build script using `b.option()`. All defined flags (including
     // target and optimize options) will be listed when running `zig build --help`
@@ -282,6 +385,23 @@ pub fn build(b: *std.Build) void {
     const test_device_key_step = b.step("test-device-key", "Run EC device key KV persistence host unit tests");
     test_device_key_step.dependOn(&run_device_key_tests.step);
 
+    const fw_key_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/fw_key.zig"),
+            .target = b.graph.host,
+            .optimize = .Debug,
+            .imports = &.{
+                .{ .name = "flashdb", .module = flashdb_host_dep.module("flashdb") },
+                .{ .name = "mbedtls", .module = mbedtls_host_dep.module("mbedtls") },
+            },
+        }),
+    });
+    fw_key_tests.root_module.addOptions("build_options", build_options);
+    const run_fw_key_tests = b.addRunArtifact(fw_key_tests);
+
+    const test_fw_key_step = b.step("test-fw-key", "Run firmware verification bootstrap + KV public key host unit tests");
+    test_fw_key_step.dependOn(&run_fw_key_tests.step);
+
     const test_step = b.step("test", "Run host unit tests");
     test_step.dependOn(&run_patcher_tests.step);
     test_step.dependOn(&run_fw_crc_tests.step);
@@ -291,6 +411,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_settings_tests.step);
     test_step.dependOn(&run_mbedtls_tests.step);
     test_step.dependOn(&run_device_key_tests.step);
+    test_step.dependOn(&run_fw_key_tests.step);
 
     // Just like flags, top level steps are also listed in the `--help` menu.
     //

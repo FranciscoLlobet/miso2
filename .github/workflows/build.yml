@@ -31,10 +31,13 @@ jobs:
     - name: Install build deps
       shell: bash
       run : |
-        sudo apt-get install -y gcc-arm-none-eabi clang-format
+        sudo apt-get install -y gcc-arm-none-eabi clang-format openssl
 
     - name: Format check
       run: uv run inv fmt --check
+
+    - name: Generate ephemeral CI firmware signing key
+      run: uv run inv private-key
 
     - name: Debug build
       run: uv run inv debug-build

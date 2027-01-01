@@ -67,3 +67,12 @@ external/picolibc/include
 __pycache__/
 *.py[cod]
 
+# Firmware signing keys and signature artifacts (never commit private keys)
+keys/
+*.pem
+*.key
+*.pub
+*.der
+*.b64
+*.sig
+

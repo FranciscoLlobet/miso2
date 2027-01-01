@@ -11,6 +11,7 @@ const sensor = @import("sensor.zig");
 const fw_crc = @import("fw_crc.zig");
 const settings = @import("settings.zig");
 const device_key = @import("device_key.zig");
+const fw_key = @import("fw_key.zig");
 pub const partition = @import("partition.zig");
 
 /// Board-backed Program Flash partition type (MCXE247 PFlash, 4 KB sector write-back cache).
@@ -402,6 +403,18 @@ const mainRunType = struct {
                 }
             } else |err| {
                 _ = board.c.printf("Device EC key init FAIL (%s)\r\n", @errorName(err).ptr);
+            }
+
+            // Report active firmware verification public key (KV store override or embedded bootstrap).
+            var fw_pub_b64_buf: [fw_key.spki_base64_buf_len]u8 = undefined;
+            if (fw_key.getActiveKeyBase64(&fw_pub_b64_buf)) |active| {
+                _ = board.c.printf(
+                    "FW verify key ready (%s): %s\r\n",
+                    @tagName(active.source).ptr,
+                    &fw_pub_b64_buf,
+                );
+            } else |_| {
+                _ = board.c.printf("FW verify key not provisioned (no bootstrap or KV key)\r\n");
             }
         } else |err| {
             _ = board.c.printf("Settings init FAIL (%s); using compile-time defaults\r\n", @errorName(err).ptr);
