@@ -57,6 +57,10 @@ pub const Keys = struct {
     pub const sntp_uri: [*:0]const u8 = "sntp_uri";
     pub const mqtt_uri: [*:0]const u8 = "mqtt_uri";
     pub const mqtt_client_id: [*:0]const u8 = "mqtt_client_id";
+    /// Raw 32-byte NIST P-256 device private scalar managed by `device_key.zig`.
+    pub const ec_priv_key: [*:0]const u8 = "ec_priv_key";
+    /// Raw 65-byte uncompressed SEC1 NIST P-256 device public point (`0x04 || X || Y`).
+    pub const ec_pub_key: [*:0]const u8 = "ec_pub_key";
 };
 
 /// Factory default values used when initializing a fresh/blank partition or

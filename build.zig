@@ -266,6 +266,22 @@ pub fn build(b: *std.Build) void {
     const test_mbedtls_step = b.step("test-mbedtls", "Run Mbed TLS package host unit tests");
     test_mbedtls_step.dependOn(&run_mbedtls_tests.step);
 
+    const device_key_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/device_key.zig"),
+            .target = b.graph.host,
+            .optimize = .Debug,
+            .imports = &.{
+                .{ .name = "flashdb", .module = flashdb_host_dep.module("flashdb") },
+                .{ .name = "mbedtls", .module = mbedtls_host_dep.module("mbedtls") },
+            },
+        }),
+    });
+    const run_device_key_tests = b.addRunArtifact(device_key_tests);
+
+    const test_device_key_step = b.step("test-device-key", "Run EC device key KV persistence host unit tests");
+    test_device_key_step.dependOn(&run_device_key_tests.step);
+
     const test_step = b.step("test", "Run host unit tests");
     test_step.dependOn(&run_patcher_tests.step);
     test_step.dependOn(&run_fw_crc_tests.step);
@@ -274,6 +290,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_flashdb_tests.step);
     test_step.dependOn(&run_settings_tests.step);
     test_step.dependOn(&run_mbedtls_tests.step);
+    test_step.dependOn(&run_device_key_tests.step);
 
     // Just like flags, top level steps are also listed in the `--help` menu.
     //

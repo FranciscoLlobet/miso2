@@ -10,6 +10,7 @@ const http = @import("http.zig");
 const sensor = @import("sensor.zig");
 const fw_crc = @import("fw_crc.zig");
 const settings = @import("settings.zig");
+const device_key = @import("device_key.zig");
 pub const partition = @import("partition.zig");
 
 /// Board-backed Program Flash partition type (MCXE247 PFlash, 4 KB sector write-back cache).
@@ -386,6 +387,22 @@ const mainRunType = struct {
                 @tagName(init_status).ptr,
                 boot_cnt,
             );
+
+            // Ensure the device P-256 EC keypair exists in the KV store (generates once on first boot).
+            if (device_key.ensureKeypair()) |key_status| {
+                var pub_b64_buf: [device_key.pub_key_spki_base64_buf_len]u8 = undefined;
+                if (device_key.getPublicKeyBase64(&pub_b64_buf)) |_| {
+                    _ = board.c.printf(
+                        "Device EC key ready (%s): %s\r\n",
+                        @tagName(key_status).ptr,
+                        &pub_b64_buf,
+                    );
+                } else |err| {
+                    _ = board.c.printf("Device EC key ready (%s), pub export FAIL (%s)\r\n", @tagName(key_status).ptr, @errorName(err).ptr);
+                }
+            } else |err| {
+                _ = board.c.printf("Device EC key init FAIL (%s)\r\n", @errorName(err).ptr);
+            }
         } else |err| {
             _ = board.c.printf("Settings init FAIL (%s); using compile-time defaults\r\n", @errorName(err).ptr);
         }
